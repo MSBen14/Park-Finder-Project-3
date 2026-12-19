@@ -39,6 +39,27 @@ Our ParkFinder application will provide a unique and engaging way for visitors t
 - Enhance Data: add events, operating hours, entrance fees, weather forecasts, pictures, news releases
 - Optimize Functionality: auto-zoom to location after selecting park in dropdown menu, maps marker group for NPS passport stamp locations.
 
+## Running it
+
+```bash
+pip install -r requirements.txt
+cp .env.example .env            # then paste your free NPS API key into .env
+export $(cat .env | xargs)      # or set NPS_API_KEY in your host's dashboard
+python app.py                   # http://localhost:5000
+pytest -q                       # run the tests
+```
+
+- **With `NPS_API_KEY` set:** parks, campgrounds and alerts come live from the NPS API (cached: parks and campgrounds 24h, alerts 15 min).
+- **Without a key, or if the API is down:** the app falls back to the April 2023 CSV snapshot in `statics/data/` and shows a clear "out of date" banner.
+
+API endpoints: `/api/parks`, `/api/campgrounds`, `/api/alerts?parkCode=yose`, `/healthz`.
+
+### Deploying
+Any Python host works (Render, Railway, Fly.io, Heroku). Start command: `gunicorn app:app` (see `Procfile`). Set `NPS_API_KEY` as an environment variable in the host's dashboard; never commit it.
+
+### Secrets
+`config.py` and `.env` are git-ignored. The notebook reads keys from `config.py`; copy `config.example.py` to create it.
+
 ## ParkFinder
 
 <img width="685" alt="PF 1" src="https://user-images.githubusercontent.com/118948437/230540126-44e10f41-f4ce-454e-903b-789360873668.png">

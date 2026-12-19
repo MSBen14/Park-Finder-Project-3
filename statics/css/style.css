@@ -1,63 +1,86 @@
- html {
-  height: 100%;
-  background: radial-gradient(ellipse at bottom, #1b2735 0%, #090a0f 100%);
-  /* overflow: hidden; */
+:root {
+  --green: #2f6b3f;
+  --green-dark: #1f4a2b;
+  --sand: #f6f3ec;
+  --ink: #1d2421;
+  --muted: #5f6b65;
+  --red: #a63a2b;
 }
 
-#bannerimage {
-  width: 100%;
-  background-image: url(https://cdn.wallpapersafari.com/78/82/F0GIVJ.jpg);
-  height: 600px;
-  /* background-color: purple; */
-  background-position: top;
-  position: relative;
-}
+* { box-sizing: border-box; }
 
 body {
-  background-image: url("https://images.news18.com/ibnlive/uploads/2016/06/AorakiMaps-tolkein.jpg");
-  background-repeat: no-repeat;
-  background-size: cover;
-}
-
-
-
-.jumbotron {
-  position: absolute;
-  /* background-size: 100% 100%; */
-  background-size: cover;
-  background: contain;
-  overflow: auto;
-  border-color: green;
-  border-width: 600px;
-  top: 7%;
-  left: 10%; 
-  width: 100%;
-  height: 300px;
-  max-width: 1200px;
-  /* margin: 0; */
-  /* padding: 0;  */
- } 
-
- .well {
-  width: 400px;
-} 
-
-.panel {
-  width: 400px;
-} 
-
-#map {
-  height: 100%;
-  padding: 0;
   margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--ink);
+  background: var(--sand);
+  line-height: 1.45;
 }
 
-.legend {
-  position: absolute;
-  bottom: 10px;
-  right: 5px;
-  background-color: white;
-  padding: 10px;
-  border: 5px solid #ddd;
-  font-size: 9.5px;
+.hero {
+  padding: 48px 24px 32px;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(160deg, var(--green-dark), var(--green) 60%, #5a8f5e);
+}
+.hero h1 { margin: 0 0 8px; font-size: clamp(1.6rem, 3.5vw, 2.6rem); }
+.hero p { margin: 0 0 16px; opacity: 0.9; }
+
+.badge {
+  display: inline-block;
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  background: rgba(255, 255, 255, 0.2);
+}
+.badge-live { background: #e3f4e6; color: var(--green-dark); }
+.badge-stale { background: #fde8d7; color: #7a3a10; }
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(280px, 380px) 1fr;
+  gap: 16px;
+  padding: 16px;
+}
+
+.sidebar { display: flex; flex-direction: column; gap: 12px; }
+.label { font-weight: 600; font-size: 0.9rem; }
+#park-select { width: 100%; padding: 8px; font-size: 1rem; border-radius: 6px; border: 1px solid #ccc; }
+
+.card {
+  background: #fff;
+  border-radius: 8px;
+  border-top: 4px solid var(--green);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.card-alert { border-top-color: var(--red); }
+.card h2 { margin: 0; padding: 10px 14px; font-size: 1rem; border-bottom: 1px solid #eee; }
+.card-body { padding: 10px 14px; max-height: 420px; overflow-y: auto; font-size: 0.92rem; }
+.card-body h3 { margin: 0 0 4px; font-size: 1.05rem; }
+.card-body h4 { margin: 12px 0 4px; font-size: 0.9rem; }
+.card-body p { margin: 0 0 8px; }
+.card-body ul { margin: 0 0 8px; padding-left: 18px; }
+.card-body a { color: var(--green); font-weight: 600; }
+
+.muted { color: var(--muted); font-size: 0.85rem; }
+.warning { background: #fde8d7; color: #7a3a10; padding: 6px 8px; border-radius: 4px; }
+.alert-item { border-bottom: 1px solid #eee; padding-bottom: 6px; margin-bottom: 8px; }
+.alert-item:last-child { border-bottom: 0; }
+
+.map-wrap { min-height: 600px; }
+#map { height: 100%; min-height: 600px; border-radius: 8px; }
+
+.legend { background: #fff; padding: 6px 10px; border-radius: 6px; line-height: 1.6; font-size: 0.85rem; }
+.legend h4 { margin: 0 0 4px; }
+.legend img { vertical-align: middle; margin-right: 4px; }
+
+.chart-wrap { padding: 0 16px 16px; }
+#bar { background: #fff; border-radius: 8px; }
+
+.footer { padding: 16px; text-align: center; font-size: 0.85rem; color: var(--muted); }
+.footer a { color: var(--green); }
+
+@media (max-width: 800px) {
+  .layout { grid-template-columns: 1fr; }
+  .map-wrap, #map { min-height: 420px; }
 }
