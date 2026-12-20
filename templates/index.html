@@ -21,8 +21,14 @@
 
   <main class="layout">
     <aside class="sidebar">
-      <label for="park-select" class="label">National Park Service site</label>
-      <select id="park-select" disabled><option>Loading…</option></select>
+      <label for="park-search" class="label">Find a park</label>
+      <input id="park-search" type="search" placeholder="Type a name or state, e.g. Zion or UT" autocomplete="off" disabled>
+      <select id="park-select" aria-label="Matching parks" disabled><option>Loading…</option></select>
+      <label class="toggle" id="all-sites-toggle" hidden>
+        <input type="checkbox" id="show-all-sites">
+        Also show monuments, historic sites and other NPS sites
+      </label>
+      <p id="park-count" class="muted"></p>
 
       <section class="card">
         <h2>Park info</h2>

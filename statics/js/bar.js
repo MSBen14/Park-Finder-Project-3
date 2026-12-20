@@ -1,8 +1,9 @@
 // Horizontal bar chart: number of NPS sites per state.
 // A park spanning several states (e.g. "CA,NV") counts once for each state.
-window.addEventListener("parks-loaded", event => {
+window.addEventListener("parks-changed", event => {
+  const { parks, label } = event.detail;
   const counts = {};
-  event.detail.forEach(park => {
+  parks.forEach(park => {
     (park.states || "").split(",").map(s => s.trim()).filter(Boolean)
       .forEach(state => { counts[state] = (counts[state] || 0) + 1; });
   });
@@ -14,15 +15,15 @@ window.addEventListener("parks-loaded", event => {
     type: "bar",
     orientation: "h",
     marker: { color: "#2f6b3f" },
-    hovertemplate: "%{y}: %{x} sites<extra></extra>",
+    hovertemplate: "%{y}: %{x}<extra></extra>",
   };
   const layout = {
-    title: "National Park Service sites per state",
+    title: `${label} per state`,
     height: Math.max(400, rows.length * 16),
     margin: { l: 60, r: 20, t: 50, b: 40 },
-    xaxis: { title: "Number of sites" },
+    xaxis: { title: "Count", dtick: rows.length && rows[rows.length - 1][1] < 10 ? 1 : undefined },
     paper_bgcolor: "rgba(0,0,0,0)",
     plot_bgcolor: "rgba(0,0,0,0)",
   };
-  Plotly.newPlot("bar", [trace], layout, { responsive: true, displayModeBar: false });
+  Plotly.react("bar", [trace], layout, { responsive: true, displayModeBar: false });
 });

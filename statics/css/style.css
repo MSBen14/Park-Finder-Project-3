@@ -45,7 +45,7 @@ body {
 
 .sidebar { display: flex; flex-direction: column; gap: 12px; }
 .label { font-weight: 600; font-size: 0.9rem; }
-#park-select { width: 100%; padding: 8px; font-size: 1rem; border-radius: 6px; border: 1px solid #ccc; }
+#park-search, #park-select { width: 100%; padding: 8px; font-size: 1rem; border-radius: 6px; border: 1px solid #ccc; }
 
 .card {
   background: #fff;
@@ -83,4 +83,16 @@ body {
 @media (max-width: 800px) {
   .layout { grid-template-columns: 1fr; }
   .map-wrap, #map { min-height: 420px; }
+}
+
+.toggle { display: flex; gap: 8px; align-items: flex-start; font-size: 0.88rem; cursor: pointer; }
+.toggle input { margin-top: 3px; }
+#park-count { margin: -4px 0 0; }
+
+/* Park clusters: green, distinct from the default (yellow/orange) campground clusters */
+.park-cluster div {
+  width: 34px; height: 34px; margin: 3px; border-radius: 50%;
+  background: var(--green); color: #fff; font-weight: 700;
+  display: flex; align-items: center; justify-content: center;
+  border: 3px solid rgba(255, 255, 255, 0.85); box-shadow: 0 1px 4px rgba(0,0,0,.35);
 }

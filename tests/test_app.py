@@ -97,3 +97,19 @@ def test_pagination_collects_all_pages(monkeypatch):
              _fake_response({"total": "3", "data": [{"a": 3}]})]
     with mock.patch.object(parkfinder.requests, "get", side_effect=pages):
         assert len(parkfinder.nps_get_all("parks", page_size=2)) == 3
+
+
+def test_alerts_fetched_in_bulk_once_for_all_parks(client, monkeypatch):
+    monkeypatch.setenv("NPS_API_KEY", "k")
+    alerts = [{"parkCode": "yose", "title": "Road closed"},
+              {"parkCode": "zion", "title": "Shuttle change"}]
+    with mock.patch.object(parkfinder.requests, "get",
+                           return_value=_fake_response({"total": "2", "data": alerts})) as get:
+        yose = client.get("/api/alerts?parkCode=yose").get_json()["data"]
+        zion = client.get("/api/alerts?parkCode=zion").get_json()["data"]
+        none = client.get("/api/alerts?parkCode=grca").get_json()["data"]
+    assert get.call_count == 1
+    assert "parkCode" not in get.call_args.kwargs["params"]
+    assert [a["title"] for a in yose] == ["Road closed"]
+    assert [a["title"] for a in zion] == ["Shuttle change"]
+    assert none == []

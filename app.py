@@ -220,14 +220,14 @@ def snapshot_alerts():
 # --------------------------------------------------------------------------
 # Data access with graceful fallback
 # --------------------------------------------------------------------------
-def load(kind, live_loader, snapshot_loader, ttl, snapshot_key=None):
+def load(kind, live_loader, snapshot_loader, ttl):
     """Return (records, source). Live if a key is configured and the API works."""
     if nps_api_key():
         try:
             return cached(f"live:{kind}", ttl, live_loader), "live"
         except (requests.RequestException, ValueError) as exc:
             log.warning("NPS API failed for %s, using snapshot: %s", kind, exc)
-    return cached(f"snapshot:{snapshot_key or kind}", 10**9, snapshot_loader), "snapshot"
+    return cached(f"snapshot:{kind}", 10**9, snapshot_loader), "snapshot"
 
 
 def get_parks():
@@ -243,13 +243,14 @@ def get_campgrounds():
 
 
 def get_alerts(park_code):
+    # One bulk fetch of every alert (a couple of paginated requests) shared by
+    # all parks, instead of one request per park: keeps us far below the NPS
+    # rate limit (~1,000 requests/hour per key) however many parks users open.
     records, source = load(
-        f"alerts:{park_code}",
-        lambda: [normalize_alert(a) for a in nps_get_all("alerts", {"parkCode": park_code})],
-        snapshot_alerts, ALERTS_TTL, snapshot_key="alerts")
-    if source == "snapshot":
-        records = [a for a in records if a["parkCode"] == park_code]
-    return records, source
+        "alerts",
+        lambda: [normalize_alert(a) for a in nps_get_all("alerts")],
+        snapshot_alerts, ALERTS_TTL)
+    return [a for a in records if a["parkCode"] == park_code], source
 
 
 def envelope(data, source):

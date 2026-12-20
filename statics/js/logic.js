@@ -22,7 +22,17 @@ const map = L.map("map", { layers: [street] }).setView([39.5, -98.35], 4);
 const parkIcon = L.icon({ iconUrl: IMG + "park.png", iconSize: [32, 32], iconAnchor: [16, 32], popupAnchor: [0, -30] });
 const campIcon = L.icon({ iconUrl: IMG + "camping.png", iconSize: [18, 18], iconAnchor: [9, 9], popupAnchor: [0, -8] });
 
-const parkLayer = L.layerGroup().addTo(map);
+// Parks are clustered too (live data has ~470 NPS sites), in green so they're
+// distinguishable from campground clusters. Individual pins from zoom 7 up.
+const parkLayer = L.markerClusterGroup({
+  disableClusteringAtZoom: 7,
+  showCoverageOnHover: false,
+  iconCreateFunction: cluster => L.divIcon({
+    html: `<div>${cluster.getChildCount()}</div>`,
+    className: "park-cluster",
+    iconSize: [40, 40],
+  }),
+}).addTo(map);
 const campLayer = L.markerClusterGroup().addTo(map);
 L.control.layers(
   { "Street": street, "Satellite": satellite, "Topographic": topo },
@@ -73,7 +83,32 @@ function showSource(payload) {
 // ---- State ----
 const parksByCode = new Map();
 const parkMarkers = new Map();
-let currentSource = "live";
+let allParks = [];
+let selectedCode = null;
+
+const searchInput = document.getElementById("park-search");
+const select = document.getElementById("park-select");
+const showAllBox = document.getElementById("show-all-sites");
+
+// "National Park" designations (incl. "National Park & Preserve", "National and
+// State Parks"), but not "National Parkway". Falls back to the name when the
+// data has no designation (the offline snapshot).
+const NATIONAL_PARK = /\bNational Parks?\b|\bNational and State Parks\b/i;
+function isNationalPark(park) {
+  return NATIONAL_PARK.test(park.designation || park.name);
+}
+
+function visibleParks() {
+  return showAllBox.checked ? allParks : allParks.filter(isNationalPark);
+}
+
+function matchesQuery(park, query) {
+  if (!query) return true;
+  const q = query.toLowerCase();
+  return park.name.toLowerCase().includes(q) ||
+    park.parkCode === q ||
+    park.states.toLowerCase().split(",").includes(q);
+}
 
 // ---- Panels ----
 function renderParkInfo(park) {
@@ -140,46 +175,103 @@ async function renderAlerts(parkCode) {
 function selectPark(parkCode, { zoom = true } = {}) {
   const park = parksByCode.get(parkCode);
   if (!park) return;
-  document.getElementById("park-select").value = parkCode;
+  selectedCode = parkCode;
+  if ([...select.options].some(o => o.value === parkCode)) select.value = parkCode;
   renderParkInfo(park);
   renderAlerts(parkCode);
   const marker = parkMarkers.get(parkCode);
   if (zoom && marker) {
     map.flyTo(marker.getLatLng(), 9, { duration: 1.2 });
-    marker.openPopup();
+    map.once("moveend", () => parkLayer.zoomToShowLayer(marker, () => marker.openPopup()));
   }
+}
+
+function renderMarkers(parks) {
+  parkLayer.clearLayers();
+  parkMarkers.clear();
+  const markers = [];
+  parks.forEach(park => {
+    if (park.latitude == null || park.longitude == null) return;
+    const marker = L.marker([park.latitude, park.longitude], { icon: parkIcon, title: park.name })
+      .bindPopup(`<b>${escapeHtml(park.name)}</b><br>${escapeHtml(park.states)}`)
+      .on("click", () => selectPark(park.parkCode, { zoom: false }));
+    parkMarkers.set(park.parkCode, marker);
+    markers.push(marker);
+  });
+  parkLayer.addLayers(markers);
+}
+
+function renderOptions() {
+  const visible = visibleParks();
+  const matches = visible.filter(p => matchesQuery(p, searchInput.value.trim()));
+  select.replaceChildren();
+  if (!matches.length) {
+    select.append(el("option", "No matching parks"));
+    select.disabled = true;
+  } else {
+    select.disabled = false;
+    if (!matches.some(p => p.parkCode === selectedCode)) {
+      const placeholder = el("option", `Choose from ${matches.length} matches…`);
+      placeholder.value = "";
+      select.append(placeholder);
+    }
+    matches.forEach(park => {
+      const option = el("option", `${park.name} (${park.states})`);
+      option.value = park.parkCode;
+      select.append(option);
+    });
+    select.value = matches.some(p => p.parkCode === selectedCode) ? selectedCode : "";
+  }
+  const kind = showAllBox.checked ? "NPS sites" : "national parks";
+  document.getElementById("park-count").textContent = searchInput.value.trim()
+    ? `${matches.length} of ${visible.length} ${kind} match`
+    : `${visible.length} ${kind}`;
+  return matches;
+}
+
+function applyFilter() {
+  const visible = visibleParks();
+  renderMarkers(visible);
+  renderOptions();
+  window.dispatchEvent(new CustomEvent("parks-changed", {
+    detail: { parks: visible, label: showAllBox.checked ? "National Park Service sites" : "National parks" },
+  }));
 }
 
 // ---- Load data ----
 async function loadParks() {
   const payload = await fetchJson("/api/parks");
-  currentSource = payload.source;
   showSource(payload);
 
-  const parks = payload.data
+  allParks = payload.data
     .filter(p => p.parkCode && p.name)
     .sort((a, b) => a.name.localeCompare(b.name));
+  allParks.forEach(park => parksByCode.set(park.parkCode, park));
 
-  const select = document.getElementById("park-select");
-  select.replaceChildren();
-  parks.forEach(park => {
-    parksByCode.set(park.parkCode, park);
-    const option = el("option", park.name);
-    option.value = park.parkCode;
-    select.append(option);
+  // Only offer the toggle when it actually changes something.
+  const nationalParks = allParks.filter(isNationalPark).length;
+  if (nationalParks === 0 || nationalParks === allParks.length) showAllBox.checked = true;
+  else document.getElementById("all-sites-toggle").hidden = false;
 
-    if (park.latitude == null || park.longitude == null) return;
-    const marker = L.marker([park.latitude, park.longitude], { icon: parkIcon, title: park.name })
-      .bindPopup(`<b>${escapeHtml(park.name)}</b><br>${escapeHtml(park.states)}`)
-      .on("click", () => selectPark(park.parkCode, { zoom: false }))
-      .addTo(parkLayer);
-    parkMarkers.set(park.parkCode, marker);
+  searchInput.disabled = false;
+  searchInput.addEventListener("input", renderOptions);
+  searchInput.addEventListener("keydown", e => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    const first = renderOptions()[0];
+    if (first) { selectPark(first.parkCode); renderOptions(); }
   });
-  select.disabled = false;
-  select.addEventListener("change", e => selectPark(e.target.value));
+  select.addEventListener("change", e => {
+    if (!e.target.value) return;
+    selectPark(e.target.value);
+    renderOptions();
+  });
+  showAllBox.addEventListener("change", applyFilter);
 
-  window.dispatchEvent(new CustomEvent("parks-loaded", { detail: parks }));
-  selectPark(parksByCode.has("grca") ? "grca" : parks[0]?.parkCode, { zoom: false });
+  applyFilter();
+  const visible = visibleParks();
+  selectPark(visible.some(p => p.parkCode === "grca") ? "grca" : visible[0]?.parkCode, { zoom: false });
+  renderOptions();
 }
 
 async function loadCampgrounds() {
