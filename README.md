@@ -55,6 +55,8 @@ pytest -q                       # run the tests
 API endpoints: `/api/parks`, `/api/campgrounds`, `/api/alerts?parkCode=yose`, `/healthz`.
 
 ### Deploying
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/MSBen14/Park-Finder-Project-3/tree/claude/practical-turing-hrl9oi) (uses `render.yaml`), or set it up by hand:
+
 Any Python host works (Render, Railway, Fly.io, Heroku). Start command: `gunicorn app:app --workers 1 --threads 8` (see `Procfile`). Set `NPS_API_KEY` as an environment variable in the host's dashboard; never commit it.
 
 ### Partner links (commissions)

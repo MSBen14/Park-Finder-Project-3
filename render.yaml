@@ -1,0 +1,11 @@
+# One-click setup for Render. Add NPS_API_KEY and any partner IDs in the
+# service's Environment tab, never in this file.
+services:
+  - type: web
+    name: parkfinder
+    runtime: python
+    plan: free
+    branch: claude/practical-turing-hrl9oi
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --workers 1 --threads 8 --timeout 60
+    healthCheckPath: /healthz

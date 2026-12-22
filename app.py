@@ -362,7 +362,10 @@ def nearest_parks(park, parks, count=6):
 
 
 def site_url():
-    return (os.environ.get("SITE_URL", "").strip() or request.url_root).rstrip("/")
+    # Render sets RENDER_EXTERNAL_URL to the service's public https address.
+    return (os.environ.get("SITE_URL", "").strip()
+            or os.environ.get("RENDER_EXTERNAL_URL", "").strip()
+            or request.url_root).rstrip("/")
 
 
 @app.template_filter("web_url")
