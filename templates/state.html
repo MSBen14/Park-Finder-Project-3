@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}National parks and NPS sites in {{ state }} | ParkFinder{% endblock %}
+{% block description %}All {{ parks|length }} National Park Service sites in {{ state }}, with campgrounds, alerts, fees and hours for each.{% endblock %}
+{% block content %}
+<h1>National Park Service sites in {{ state }}</h1>
+<ul class="park-list">{% for p in parks %}
+  <li><a href="{{ park_path(p) }}">{{ p.name }}</a>
+    <span class="muted">{{ p.designation }}{% if counts.get(p.parkCode) %}{% if p.designation %} · {% endif %}{{ counts[p.parkCode] }} campground{{ '' if counts[p.parkCode] == 1 else 's' }}{% endif %}</span></li>
+{% endfor %}</ul>
+{% endblock %}

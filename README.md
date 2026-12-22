@@ -44,7 +44,7 @@ Our ParkFinder application will provide a unique and engaging way for visitors t
 ```bash
 pip install -r requirements.txt
 cp .env.example .env            # then paste your free NPS API key into .env
-export $(cat .env | xargs)      # or set NPS_API_KEY in your host's dashboard
+set -a; . ./.env; set +a        # or set NPS_API_KEY in your host's dashboard
 python app.py                   # http://localhost:5000
 pytest -q                       # run the tests
 ```
@@ -56,6 +56,18 @@ API endpoints: `/api/parks`, `/api/campgrounds`, `/api/alerts?parkCode=yose`, `/
 
 ### Deploying
 Any Python host works (Render, Railway, Fly.io, Heroku). Start command: `gunicorn app:app` (see `Procfile`). Set `NPS_API_KEY` as an environment variable in the host's dashboard; never commit it.
+
+### Partner links (commissions)
+Park pages (`/parks/zion/zion-national-park`) show partner cards. Each card stays hidden until its ID is set in the host's dashboard:
+
+| Variable | Partner | Where to get it |
+|---|---|---|
+| `STAY22_AID` | Hotels and cabins (Stay22) | Stay22 Hub |
+| `VIATOR_PID` | Guided tours (Viator) | Viator Partner Program |
+| `AMAZON_TAG` | Maps and guidebooks (Amazon) | Amazon Associates |
+| `RV_AFFILIATE_URL` | RV rental (any network) | The full tracking link the network gives you |
+
+Set `SITE_URL` to your public address too, then submit `/sitemap.xml` in Google Search Console. The park code is sent to Stay22 and Viator as the campaign, so their dashboards show which parks earn. After setting an ID, click each link once and check that the click shows up in the partner's dashboard.
 
 ### Secrets
 `config.py` and `.env` are git-ignored. The notebook reads keys from `config.py`; copy `config.example.py` to create it.

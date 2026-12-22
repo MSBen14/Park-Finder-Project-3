@@ -1,18 +1,13 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ParkFinder — Explore America's National Parks</title>
-  <meta name="description" content="Interactive map of U.S. National Park Service sites and campgrounds, with current park alerts, fees and hours.">
-
+{% extends "base.html" %}
+{% block title %}ParkFinder: national park map, campgrounds and alerts{% endblock %}
+{% block description %}Interactive map of U.S. National Park Service sites and campgrounds, with park alerts, fees and hours.{% endblock %}
+{% block head %}
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
         integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css">
   <link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css">
-  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
-</head>
-<body>
+{% endblock %}
+{% block body %}
   <header class="hero">
     <h1>Explore America's Natural Wonders with ParkFinder</h1>
     <p>Find a park, see its campgrounds on the map, and check current alerts before you go.</p>
@@ -46,20 +41,21 @@
     </section>
   </main>
 
-  <section class="chart-wrap">
+  <section class="chart-wrap card">
+    <h2 id="bar-title">Parks per state</h2>
     <div id="bar"></div>
   </section>
 
-  <footer class="footer">
-    Park, campground and alert data: <a href="https://www.nps.gov/subjects/developer/" target="_blank" rel="noopener">National Park Service API</a>.
-    Always confirm conditions with the park before travelling.
-  </footer>
+  <section class="page">
+    <h2>All national parks</h2>
+    <ul class="park-list columns">{% for p in national_parks %}<li><a href="{{ park_path(p) }}">{{ p.name }}</a></li>{% endfor %}</ul>
+  </section>
 
+{% endblock %}
+{% block scripts %}
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
           integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
   <script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
-  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
   <script src="{{ url_for('static', filename='js/logic.js') }}"></script>
   <script src="{{ url_for('static', filename='js/bar.js') }}"></script>
-</body>
-</html>
+{% endblock %}

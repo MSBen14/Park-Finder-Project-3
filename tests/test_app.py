@@ -113,3 +113,93 @@ def test_alerts_fetched_in_bulk_once_for_all_parks(client, monkeypatch):
     assert [a["title"] for a in yose] == ["Road closed"]
     assert [a["title"] for a in zion] == ["Shuttle change"]
     assert none == []
+
+
+PARTNER_ENV = {"STAY22_AID": "myaid", "VIATOR_PID": "P001", "AMAZON_TAG": "me-20",
+               "RV_AFFILIATE_URL": "https://rv.example/?to={park}&lat={lat}"}
+
+
+@pytest.fixture(autouse=True)
+def no_partners(monkeypatch):
+    for name in (*PARTNER_ENV, "VIATOR_MCID", "SITE_URL"):
+        monkeypatch.delenv(name, raising=False)
+
+
+ZION = "/parks/zion/zion-national-park"
+
+
+def test_park_page_content_and_redirects(client):
+    html = client.get(ZION).get_data(as_text=True)
+    assert "<h1>Zion National Park</h1>" in html
+    assert "Bryce Canyon National Park" in html  # nearby parks
+    assert "Live alerts are unavailable" in html  # snapshot alerts never printed
+    for path in ("/parks/zion", "/parks/zion/wrong"):
+        resp = client.get(path)
+        assert resp.status_code == 301 and resp.headers["Location"] == ZION
+    assert client.get("/parks/nope").status_code == 404
+
+
+def test_no_partner_section_until_configured(client):
+    html = client.get(ZION).get_data(as_text=True)
+    assert "sponsored" not in html and "commission" not in html
+
+
+def test_partner_links_carry_ids_and_disclosure(client, monkeypatch):
+    for name, value in PARTNER_ENV.items():
+        monkeypatch.setenv(name, value)
+    park = next(p for p in parkfinder.get_parks()[0] if p["parkCode"] == "zion")
+    urls = {p["kind"]: p["url"] for p in parkfinder.affiliates.partner_links(park)}
+    assert "aid=myaid" in urls["lodging"] and "campaign=zion" in urls["lodging"]
+    assert f"lat={park['latitude']}" in urls["lodging"]
+    assert "pid=P001" in urls["tours"] and "mcid=42383" in urls["tours"]
+    assert "tag=me-20" in urls["gear"]
+    assert urls["rv"].startswith("https://rv.example/?to=Zion%20National%20Park&lat=37")
+    html = client.get(ZION).get_data(as_text=True)
+    assert html.count('rel="sponsored nofollow noopener"') == 4
+    assert html.index("may earn a commission") < html.index('rel="sponsored')
+    assert "As an Amazon Associate I earn from qualifying purchases." in html
+
+
+def test_rv_link_must_be_https(monkeypatch):
+    monkeypatch.setenv("RV_AFFILIATE_URL", "javascript:alert(1)")
+    assert parkfinder.affiliates.partner_links(parkfinder.get_parks()[0][0]) == []
+
+
+def test_every_sitemap_url_works(client, monkeypatch):
+    monkeypatch.setenv("SITE_URL", "https://parks.example/")
+    xml = client.get("/sitemap.xml").get_data(as_text=True)
+    urls = [u.split("</loc>")[0] for u in xml.split("<loc>")[1:]]
+    assert len(urls) > 104
+    for url in urls:
+        assert url.startswith("https://parks.example/")
+        assert client.get(url.removeprefix("https://parks.example")).status_code == 200, url
+    assert "Sitemap: https://parks.example/sitemap.xml" in client.get("/robots.txt").text
+
+
+def test_api_text_is_escaped_and_bad_links_dropped(client, monkeypatch):
+    monkeypatch.setenv("NPS_API_KEY", "k")
+    evil = {"parkCode": "evil", "fullName": "Evil Park", "states": "UT",
+            "description": "</script><script>alert(1)</script>", "url": "javascript:alert(1)"}
+    with mock.patch.object(parkfinder.requests, "get",
+                           return_value=_fake_response({"total": "1", "data": [evil]})):
+        html = client.get("/parks/evil/evil-park").text
+    assert "<script>alert(1)" not in html and "javascript:" not in html
+
+
+def test_outage_reuses_recent_live_data_and_backs_off(client, monkeypatch):
+    monkeypatch.setenv("NPS_API_KEY", "k")
+    clock = [1000.0]
+    monkeypatch.setattr(parkfinder.time, "time", lambda: clock[0])
+    ok = _fake_response({"total": "1", "data": [{"parkCode": "yose", "title": "Fresh"}]})
+    url = "/api/alerts?parkCode=yose"
+    with mock.patch.object(parkfinder.requests, "get", return_value=ok):
+        client.get(url)
+    clock[0] += parkfinder.ALERTS_TTL + 1
+    with mock.patch.object(parkfinder.requests, "get",
+                           side_effect=parkfinder.requests.ConnectionError("down")) as get:
+        body = client.get(url).get_json()
+        client.get(url)
+        assert get.call_count == 1
+        assert body["source"] == "live" and body["data"][0]["title"] == "Fresh"
+        clock[0] += parkfinder.ALERTS_TTL * 4
+        assert client.get(url).get_json()["source"] == "snapshot"

@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}ParkFinder{% endblock %}</title>
+  <meta name="description" content="{% block description %}{% endblock %}">
+  <link rel="canonical" href="{{ canonical }}">
+  <meta property="og:title" content="{{ self.title() }}">
+  <meta property="og:description" content="{{ self.description() }}">
+  <meta property="og:url" content="{{ canonical }}">
+  {% block head %}{% endblock %}
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body>
+  {% block body %}
+  <nav class="topbar"><a href="/">ParkFinder</a></nav>
+  <main class="page">{% block content %}{% endblock %}</main>
+  {% endblock %}
+  <footer class="footer">
+    <p>Park data: <a href="https://www.nps.gov/subjects/developer/">National Park Service API</a>.
+      Always confirm conditions with the park before travelling.</p>
+    <p>ParkFinder is independent and not affiliated with or endorsed by the National Park Service.
+      <a href="/about">About, partner links and privacy</a></p>
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

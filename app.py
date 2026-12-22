@@ -7,13 +7,18 @@ flagged to the UI as stale, so old alerts are never shown as current).
 import ast
 import csv
 import logging
+import math
 import os
+import re
 import threading
 import time
+import unicodedata
 from pathlib import Path
 
 import requests
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, Response, abort, jsonify, render_template, request
+
+import affiliates
 
 BASE_DIR = Path(__file__).resolve().parent
 SNAPSHOT_DIR = BASE_DIR / "statics" / "data"
@@ -23,6 +28,8 @@ SNAPSHOT_LABEL = "April 2023 snapshot"
 PARKS_TTL = 24 * 3600
 CAMPGROUNDS_TTL = 24 * 3600
 ALERTS_TTL = 15 * 60
+RETRY_AFTER = 60
+STALE_FACTOR = 4  # on API failure, reuse live data up to 4x its normal lifetime
 
 app = Flask(__name__, static_folder="statics", static_url_path="/statics")
 log = logging.getLogger("parkfinder")
@@ -39,12 +46,15 @@ _cache = {}
 _cache_lock = threading.Lock()
 
 
-def cached(key, ttl, loader):
+def cached(key, ttl, loader=None):
+    """Cached value, or load it. Without a loader, None when nothing is fresh."""
     now = time.time()
     with _cache_lock:
         hit = _cache.get(key)
         if hit and now - hit[0] < ttl:
             return hit[1]
+    if loader is None:
+        return None
     value = loader()
     with _cache_lock:
         _cache[key] = (now, value)
@@ -62,6 +72,13 @@ def clear_cache():
 def _to_float(value):
     try:
         return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _to_int(value):
+    try:
+        return int(value)
     except (TypeError, ValueError):
         return None
 
@@ -117,6 +134,8 @@ def normalize_campground(raw):
         "longitude": _to_float(raw.get("longitude")),
         "url": raw.get("url", ""),
         "reservationUrl": raw.get("reservationUrl", ""),
+        "reservable": _to_int(raw.get("numberOfSitesReservable")),
+        "firstCome": _to_int(raw.get("numberOfSitesFirstComeFirstServe")),
     }
 
 
@@ -223,10 +242,18 @@ def snapshot_alerts():
 def load(kind, live_loader, snapshot_loader, ttl):
     """Return (records, source). Live if a key is configured and the API works."""
     if nps_api_key():
-        try:
-            return cached(f"live:{kind}", ttl, live_loader), "live"
-        except (requests.RequestException, ValueError) as exc:
-            log.warning("NPS API failed for %s, using snapshot: %s", kind, exc)
+        key = f"live:{kind}"
+        # After a failure, wait before retrying so an outage can't stall every page.
+        if cached(f"failed:{kind}", RETRY_AFTER) is None:
+            try:
+                return cached(key, ttl, live_loader), "live"
+            except (requests.RequestException, ValueError) as exc:
+                log.warning("NPS API failed for %s: %s", kind, exc)
+                cached(f"failed:{kind}", 0, lambda: True)
+        # Slightly old live data beats the 2023 snapshot.
+        stale = cached(key, ttl * STALE_FACTOR)
+        if stale is not None:
+            return stale, "live"
     return cached(f"snapshot:{kind}", 10**9, snapshot_loader), "snapshot"
 
 
@@ -253,6 +280,78 @@ def get_alerts(park_code):
     return [a for a in records if a["parkCode"] == park_code], source
 
 
+# --------------------------------------------------------------------------
+# Park and state pages
+# --------------------------------------------------------------------------
+STATES = dict(pair.split(":") for pair in (
+    "AL:Alabama|AK:Alaska|AZ:Arizona|AR:Arkansas|CA:California|CO:Colorado|CT:Connecticut|"
+    "DE:Delaware|DC:Washington, D.C.|FL:Florida|GA:Georgia|HI:Hawaii|ID:Idaho|IL:Illinois|"
+    "IN:Indiana|IA:Iowa|KS:Kansas|KY:Kentucky|LA:Louisiana|ME:Maine|MD:Maryland|"
+    "MA:Massachusetts|MI:Michigan|MN:Minnesota|MS:Mississippi|MO:Missouri|MT:Montana|"
+    "NE:Nebraska|NV:Nevada|NH:New Hampshire|NJ:New Jersey|NM:New Mexico|NY:New York|"
+    "NC:North Carolina|ND:North Dakota|OH:Ohio|OK:Oklahoma|OR:Oregon|PA:Pennsylvania|"
+    "RI:Rhode Island|SC:South Carolina|SD:South Dakota|TN:Tennessee|TX:Texas|UT:Utah|"
+    "VT:Vermont|VA:Virginia|WA:Washington|WV:West Virginia|WI:Wisconsin|WY:Wyoming|"
+    "AS:American Samoa|GU:Guam|MP:Northern Mariana Islands|PR:Puerto Rico|VI:U.S. Virgin Islands"
+).split("|"))
+
+# Same rule as isNationalPark() in statics/js/logic.js.
+NATIONAL_PARK = re.compile(r"\bNational Parks?\b|\bNational and State Parks\b", re.I)
+
+
+def is_national_park(park):
+    return bool(NATIONAL_PARK.search(park["designation"] or park["name"]))
+
+
+def slugify(text):
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+
+
+def park_path(park):
+    # The code makes the URL unique and permanent; the name is there for readers.
+    return f"/parks/{park['parkCode']}/{slugify(park['name'])}"
+
+
+def park_states(park):
+    return [c for c in (x.strip() for x in park["states"].split(",")) if c in STATES]
+
+
+def miles_between(a, b):
+    lat1, lon1, lat2, lon2 = map(math.radians, (
+        a["latitude"], a["longitude"], b["latitude"], b["longitude"]))
+    h = (math.sin((lat2 - lat1) / 2) ** 2
+         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2)
+    return 3958.8 * 2 * math.asin(min(1, math.sqrt(h)))
+
+
+def nearest_parks(park, parks, count=6):
+    def located(p):
+        return p["latitude"] is not None and p["longitude"] is not None
+    if not located(park):
+        return []
+    others = [(miles_between(park, p), p) for p in parks
+              if located(p) and p["parkCode"] != park["parkCode"]]
+    return [{"park": p, "miles": round(d)} for d, p in sorted(others, key=lambda x: x[0])[:count]]
+
+
+def site_url():
+    return (os.environ.get("SITE_URL", "").strip() or request.url_root).rstrip("/")
+
+
+@app.template_filter("web_url")
+def web_url(url):
+    """Only let http(s) links from the API reach an href."""
+    return url if re.match(r"https?://", url or "", re.I) else ""
+
+
+@app.context_processor
+def template_helpers():
+    return {"canonical": site_url() + request.path, "site_url": site_url(),
+            "park_path": park_path, "STATES": STATES,
+            "amazon_active": affiliates.active()["amazon"]}
+
+
 def envelope(data, source):
     return jsonify({
         "source": source,
@@ -266,12 +365,71 @@ def envelope(data, source):
 # --------------------------------------------------------------------------
 @app.route("/")
 def home():
-    return render_template("index.html")
+    parks, _ = get_parks()
+    parks = sorted(filter(is_national_park, parks), key=lambda p: p["name"])
+    return render_template("index.html", national_parks=parks)
+
+
+@app.route("/parks/<code>")
+@app.route("/parks/<code>/<slug>")
+def park_page(code, slug=None):
+    parks, _ = get_parks()
+    park = next((p for p in parks if p["parkCode"] == code), None)
+    if park is None:
+        abort(404)
+    if request.path != park_path(park):
+        return Response(status=301, headers={"Location": park_path(park)})
+    camps = [c for c in get_campgrounds()[0] if c["parkCode"] == code]
+    alerts, alert_source = get_alerts(code)
+    return render_template(
+        "park.html", park=park, states=park_states(park),
+        campgrounds=sorted(camps, key=lambda c: c["name"]),
+        alerts=alerts if alert_source == "live" else None,  # never print 2023 alerts
+        nearby=nearest_parks(park, parks), partners=affiliates.partner_links(park))
+
+
+@app.route("/states/<code>")
+def state_page(code):
+    if code != code.lower() or code.upper() not in STATES:
+        abort(404)
+    parks = [p for p in get_parks()[0] if code.upper() in park_states(p)]
+    if not parks:
+        abort(404)
+    parks.sort(key=lambda p: (not is_national_park(p), p["name"]))
+    counts = {}
+    for camp in get_campgrounds()[0]:
+        counts[camp["parkCode"]] = counts.get(camp["parkCode"], 0) + 1
+    return render_template("state.html", state=STATES[code.upper()], parks=parks, counts=counts)
+
+
+@app.route("/about")
+def about():
+    return render_template("about.html", partners=affiliates.active())
+
+
+@app.route("/robots.txt")
+def robots():
+    return Response(f"User-agent: *\nDisallow: /api/\nSitemap: {site_url()}/sitemap.xml\n",
+                    mimetype="text/plain")
+
+
+@app.route("/sitemap.xml")
+def sitemap():
+    parks, _ = get_parks()
+    states = sorted({s.lower() for p in parks for s in park_states(p)})
+    paths = ["/", "/about", *(f"/states/{s}" for s in states), *map(park_path, parks)]
+    return Response(render_template("sitemap.xml", paths=paths), mimetype="application/xml")
+
+
+@app.errorhandler(404)
+def not_found(_):
+    return render_template("404.html"), 404
 
 
 @app.route("/api/parks")
 def api_parks():
-    return envelope(*get_parks())
+    parks, source = get_parks()
+    return envelope([{**p, "path": park_path(p)} for p in parks], source)
 
 
 @app.route("/api/campgrounds")
@@ -289,7 +447,7 @@ def api_alerts():
 
 @app.route("/healthz")
 def healthz():
-    return {"ok": True, "liveData": bool(nps_api_key())}
+    return {"ok": True, "liveData": bool(nps_api_key()), "partners": affiliates.active()}
 
 
 if __name__ == "__main__":

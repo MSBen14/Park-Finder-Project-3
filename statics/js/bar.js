@@ -1,4 +1,4 @@
-// Horizontal bar chart: number of NPS sites per state.
+// Bar chart of parks per state, in plain HTML. Each bar links to its state page.
 // A park spanning several states (e.g. "CA,NV") counts once for each state.
 window.addEventListener("parks-changed", event => {
   const { parks, label } = event.detail;
@@ -7,23 +7,24 @@ window.addEventListener("parks-changed", event => {
     (park.states || "").split(",").map(s => s.trim()).filter(Boolean)
       .forEach(state => { counts[state] = (counts[state] || 0) + 1; });
   });
+  const rows = Object.entries(counts).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  const max = rows.length ? rows[0][1] : 1;
 
-  const rows = Object.entries(counts).sort((a, b) => a[1] - b[1]);
-  const trace = {
-    x: rows.map(r => r[1]),
-    y: rows.map(r => r[0]),
-    type: "bar",
-    orientation: "h",
-    marker: { color: "#2f6b3f" },
-    hovertemplate: "%{y}: %{x}<extra></extra>",
-  };
-  const layout = {
-    title: `${label} per state`,
-    height: Math.max(400, rows.length * 16),
-    margin: { l: 60, r: 20, t: 50, b: 40 },
-    xaxis: { title: "Count", dtick: rows.length && rows[rows.length - 1][1] < 10 ? 1 : undefined },
-    paper_bgcolor: "rgba(0,0,0,0)",
-    plot_bgcolor: "rgba(0,0,0,0)",
-  };
-  Plotly.react("bar", [trace], layout, { responsive: true, displayModeBar: false });
+  document.getElementById("bar-title").textContent = `${label} per state`;
+  document.getElementById("bar").replaceChildren(...rows.map(([state, count]) => {
+    const row = document.createElement("a");
+    row.className = "bar-row";
+    row.href = `/states/${encodeURIComponent(state.toLowerCase())}`;
+    const name = document.createElement("span");
+    name.textContent = state;
+    const track = document.createElement("span");
+    const fill = document.createElement("span");
+    fill.className = "bar-fill";
+    fill.style.width = `${(count / max) * 100}%`;
+    track.append(fill);
+    const value = document.createElement("span");
+    value.textContent = count;
+    row.append(name, track, value);
+    return row;
+  }));
 });

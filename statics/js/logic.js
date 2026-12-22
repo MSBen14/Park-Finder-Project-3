@@ -120,6 +120,11 @@ function renderParkInfo(park) {
   if (park.designation || park.states) {
     panel.append(el("p", [park.designation, park.states].filter(Boolean).join(" · "), "muted"));
   }
+  if (park.path) {
+    const plan = el("a", "Plan your visit", "button");
+    plan.href = park.path;
+    panel.append(plan);
+  }
   if (park.description) panel.append(el("p", park.description));
 
   if (park.fees.length) {
@@ -268,9 +273,13 @@ async function loadParks() {
   });
   showAllBox.addEventListener("change", applyFilter);
 
+  // /#yose opens a specific park (park pages link here).
+  const linked = parksByCode.get(location.hash.slice(1));
+  if (linked && !isNationalPark(linked)) showAllBox.checked = true;
   applyFilter();
   const visible = visibleParks();
-  selectPark(visible.some(p => p.parkCode === "grca") ? "grca" : visible[0]?.parkCode, { zoom: false });
+  if (linked) selectPark(linked.parkCode);
+  else selectPark(visible.some(p => p.parkCode === "grca") ? "grca" : visible[0]?.parkCode, { zoom: false });
   renderOptions();
 }
 
