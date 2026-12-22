@@ -203,3 +203,93 @@ def test_outage_reuses_recent_live_data_and_backs_off(client, monkeypatch):
         assert body["source"] == "live" and body["data"][0]["title"] == "Fresh"
         clock[0] += parkfinder.ALERTS_TTL * 4
         assert client.get(url).get_json()["source"] == "snapshot"
+
+
+@pytest.fixture(autouse=True)
+def no_ratings(monkeypatch):
+    for name in ("GOOGLE_PLACES_KEY", "RATINGS_DAILY_LIMIT"):
+        monkeypatch.delenv(name, raising=False)
+    parkfinder.ratings._place_ids.clear()
+    parkfinder.ratings._usage.update(day=None, count=0)
+
+
+def _camp(name, total, reservable, first_come, **amenities):
+    return {"name": name, "parkCode": "zion", "numberOfSitesReservable": reservable,
+            "numberOfSitesFirstComeFirstServe": first_come,
+            "campsites": {"totalSites": total, "electricalHookups": "0"},
+            "fees": [{"cost": "20.00"}, {"cost": "35.00"}],
+            "accessibility": {"rvAllowed": "1", "rvMaxLength": "40"}, "amenities": amenities}
+
+
+def test_amenity_values():
+    have, lack = parkfinder.camping.read_amenities({
+        "showers": ["None"], "toilets": ["Flush Toilets - year round"], "campStore": "No",
+        "potableWater": ["No water"], "laundry": "", "dumpStation": "Yes - seasonal",
+        "cellPhoneReception": "Yes - year round"})
+    assert have == ["Toilets (flush toilets)", "Cell signal", "Dump station (seasonal)"]
+    assert lack == ["Drinking water", "Showers", "Camp store"]  # blank laundry: unknown
+
+
+def test_live_park_page_shows_camping_and_amenities(client, monkeypatch):
+    monkeypatch.setenv("NPS_API_KEY", "k")
+    data = {
+        "parks": [{"parkCode": "zion", "fullName": "Zion National Park", "states": "UT",
+                   "activities": [{"name": "Hiking"}], "weatherInfo": "Hot summers."}],
+        "campgrounds": [_camp("Big Camp", "100", "90", "10", showers=["Hot - Seasonal"]),
+                        _camp("Small Camp", "20", "0", "20", showers=["None"])],
+        "alerts": [],
+        "parksvisitorcenters": [[{"name": "Restroom", "parks": [
+            {"visitorcenters": [{"name": "Main Center"}]}]}]],
+        "parksplaces": [[{"name": "Restroom", "parks": [{"places": [{"title": "Trailhead"}]}]}]],
+    }
+
+    def fake_get(url, **_):
+        rows = data[url.rsplit("/", 1)[1]]
+        return _fake_response({"total": str(len(rows)), "data": rows})
+    with mock.patch.object(parkfinder.requests, "get", side_effect=fake_get):
+        html = client.get(ZION).text
+    for text in ("30 sites (25%) are first come, first served. Small Camp has the most, with 20.",
+                 "Showers are listed at only 1 of 2 campgrounds: Big Camp.",
+                 "Fees: $20 to $35", "Showers (hot - seasonal)", "up to 40 feet",
+                 "Main Center, Trailhead", "Hiking", "Hot summers.", "Best for"):
+        assert text in html, text
+
+
+def test_broken_amenities_do_not_break_page(client, monkeypatch):
+    monkeypatch.setenv("NPS_API_KEY", "k")
+    with mock.patch.object(parkfinder.requests, "get",
+                           return_value=_fake_response({"total": "1", "data": ["odd"]})):
+        assert client.get(ZION).status_code == 200
+
+
+def test_every_national_park_has_an_insight():
+    missing = [p["parkCode"] for p in parkfinder.snapshot_parks()
+               if parkfinder.is_national_park(p) and not parkfinder.insights.for_park(p["parkCode"])]
+    assert missing == []
+    assert len(parkfinder.insights.INSIGHTS) == 62  # 63 parks; Sequoia & Kings Canyon share a code
+
+
+def test_rating_off_without_key(client):
+    with mock.patch.object(parkfinder.requests, "post") as post:
+        assert client.get("/api/rating?parkCode=zion").get_json() is None
+    post.assert_not_called()
+    html = client.get(ZION).text
+    assert "rating.js" not in html and "google.com/maps/search" in html
+
+
+def test_rating_lookup_is_live_and_capped(client, monkeypatch):
+    monkeypatch.setenv("GOOGLE_PLACES_KEY", "g")
+    monkeypatch.setenv("RATINGS_DAILY_LIMIT", "2")
+    found = _fake_response({"places": [{"id": "abc"}]})
+    place = _fake_response({"rating": 4.5, "userRatingCount": 10,
+                            "displayName": {"text": "Zion National Park"},
+                            "googleMapsUri": "https://maps.google.com/?cid=1"})
+    with mock.patch.object(parkfinder.requests, "post", return_value=found) as post, \
+            mock.patch.object(parkfinder.requests, "get", return_value=place) as get:
+        first = client.get("/api/rating?parkCode=zion")
+        client.get("/api/rating?parkCode=zion")
+        third = client.get("/api/rating?parkCode=zion").get_json()
+    assert first.get_json()["rating"] == 4.5 and first.headers["Cache-Control"] == "no-store"
+    assert post.call_count == 1 and get.call_count == 2  # ID reused, rating never cached
+    assert third is None
+    assert client.get("/api/rating?parkCode=nope").status_code == 404

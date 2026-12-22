@@ -125,6 +125,11 @@ function renderParkInfo(park) {
     plan.href = park.path;
     panel.append(plan);
   }
+  if (park.insight) {
+    panel.append(el("h4", "Best for"), el("p", park.insight.bestFor));
+    panel.append(el("h4", "When to go"), el("p", park.insight.when));
+    panel.append(el("h4", "About"));
+  }
   if (park.description) panel.append(el("p", park.description));
 
   if (park.fees.length) {

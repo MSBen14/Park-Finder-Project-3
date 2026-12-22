@@ -112,9 +112,6 @@ body {
 .page h1 { margin: 4px 0 12px; line-height: 1.2; }
 .page h2 { margin: 28px 0 8px; font-size: 1.25rem; }
 .page h3 { margin: 0 0 4px; font-size: 1rem; }
-.table-wrap { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; background: #fff; font-size: 0.92rem; }
-th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #e6e2d8; }
 .park-list { padding-left: 18px; }
 .park-list li { margin-bottom: 6px; }
 .park-list.columns { columns: 260px; }
@@ -129,3 +126,18 @@ th, td { padding: 8px 10px; text-align: left; border-bottom: 1px solid #e6e2d8; 
 }
 .card-body a.button { margin: 4px 0 12px; }
 .button:hover { background: var(--green-dark); }
+
+.rating #rating { display: block; font-weight: 600; }
+.rating #rating[hidden] { display: none; }
+.insight, .camp { background: #fff; border-radius: 8px; padding: 14px 16px; margin: 12px 0; }
+.insight h2 { margin-top: 0; }
+.insight dl, .camp dl { display: grid; grid-template-columns: 150px 1fr; gap: 6px 12px; margin: 8px 0; font-size: 0.94rem; }
+dt { font-weight: 600; }
+dd { margin: 0; }
+.camp p { margin: 0 0 8px; }
+.amenities { columns: 300px; padding-left: 18px; }
+.amenities li { break-inside: avoid; margin-bottom: 6px; }
+@media (max-width: 600px) {
+  .insight dl, .camp dl { grid-template-columns: 1fr; gap: 2px; }
+  .insight dd, .camp dd { margin-bottom: 8px; }
+}

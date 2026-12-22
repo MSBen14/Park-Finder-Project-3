@@ -19,6 +19,9 @@ import requests
 from flask import Flask, Response, abort, jsonify, render_template, request
 
 import affiliates
+import camping
+import insights
+import ratings
 
 BASE_DIR = Path(__file__).resolve().parent
 SNAPSHOT_DIR = BASE_DIR / "statics" / "data"
@@ -76,13 +79,6 @@ def _to_float(value):
         return None
 
 
-def _to_int(value):
-    try:
-        return int(value)
-    except (TypeError, ValueError):
-        return None
-
-
 def _format_address(addresses):
     if not addresses:
         return ""
@@ -123,6 +119,8 @@ def normalize_park(raw):
         "address": _format_address(raw.get("addresses")),
         "fees": _format_fees(raw.get("entranceFees")),
         "hours": _format_hours(raw.get("operatingHours")),
+        "activities": [a["name"] for a in raw.get("activities") or [] if a.get("name")],
+        "weather": raw.get("weatherInfo") or "",
     }
 
 
@@ -134,9 +132,22 @@ def normalize_campground(raw):
         "longitude": _to_float(raw.get("longitude")),
         "url": raw.get("url", ""),
         "reservationUrl": raw.get("reservationUrl", ""),
-        "reservable": _to_int(raw.get("numberOfSitesReservable")),
-        "firstCome": _to_int(raw.get("numberOfSitesFirstComeFirstServe")),
+        "reservable": camping.to_int(raw.get("numberOfSitesReservable")),
+        "firstCome": camping.to_int(raw.get("numberOfSitesFirstComeFirstServe")),
+        **camping.details(raw),
     }
+
+
+def normalize_amenities(records, places_key):
+    """[{name, places}] from /amenities/parksplaces or /parksvisitorcenters."""
+    out = []
+    for group in records:
+        for item in group if isinstance(group, list) else [group]:
+            places = [p.get("title") or p.get("name") for park in item.get("parks") or []
+                      for p in park.get(places_key) or []]
+            if item.get("name"):
+                out.append({"name": item["name"], "places": [p for p in places if p]})
+    return out
 
 
 def normalize_alert(raw):
@@ -244,12 +255,14 @@ def load(kind, live_loader, snapshot_loader, ttl):
     if nps_api_key():
         key = f"live:{kind}"
         # After a failure, wait before retrying so an outage can't stall every page.
-        if cached(f"failed:{kind}", RETRY_AFTER) is None:
+        failed = f"failed:{kind.split(':')[0]}"
+        if cached(failed, RETRY_AFTER) is None:
             try:
                 return cached(key, ttl, live_loader), "live"
-            except (requests.RequestException, ValueError) as exc:
-                log.warning("NPS API failed for %s: %s", kind, exc)
-                cached(f"failed:{kind}", 0, lambda: True)
+            except (requests.RequestException, ValueError, TypeError,
+                    AttributeError, KeyError) as exc:  # network trouble or unexpected data
+                log.warning("NPS API failed for %s: %r", kind, exc)
+                cached(failed, 0, lambda: True)
         # Slightly old live data beats the 2023 snapshot.
         stale = cached(key, ttl * STALE_FACTOR)
         if stale is not None:
@@ -278,6 +291,19 @@ def get_alerts(park_code):
         lambda: [normalize_alert(a) for a in nps_get_all("alerts")],
         snapshot_alerts, ALERTS_TTL)
     return [a for a in records if a["parkCode"] == park_code], source
+
+
+def get_amenities(park_code):
+    """Park amenities and where to find them. Live only: the snapshot has none."""
+    def fetch():
+        merged = {}
+        for endpoint, key in (("parksvisitorcenters", "visitorcenters"), ("parksplaces", "places")):
+            raw = nps_get_all(f"amenities/{endpoint}", {"parkCode": park_code})
+            for item in normalize_amenities(raw, key):
+                places = merged.setdefault(item["name"], [])
+                places.extend(p for p in item["places"] if p not in places)
+        return [{"name": n, "places": merged[n]} for n in sorted(merged)]
+    return load(f"amenities:{park_code}", fetch, list, PARKS_TTL)[0]
 
 
 # --------------------------------------------------------------------------
@@ -384,6 +410,9 @@ def park_page(code, slug=None):
     return render_template(
         "park.html", park=park, states=park_states(park),
         campgrounds=sorted(camps, key=lambda c: c["name"]),
+        camp_insights=camping.insights(camps), insight=insights.for_park(code),
+        amenities=get_amenities(code), ratings_on=ratings.enabled(),
+        reviews_url=ratings.reviews_url,
         alerts=alerts if alert_source == "live" else None,  # never print 2023 alerts
         nearby=nearest_parks(park, parks), partners=affiliates.partner_links(park))
 
@@ -429,12 +458,15 @@ def not_found(_):
 @app.route("/api/parks")
 def api_parks():
     parks, source = get_parks()
-    return envelope([{**p, "path": park_path(p)} for p in parks], source)
+    return envelope([{**p, "path": park_path(p), "insight": insights.for_park(p["parkCode"])}
+                     for p in parks], source)
 
 
 @app.route("/api/campgrounds")
 def api_campgrounds():
-    return envelope(*get_campgrounds())
+    camps, source = get_campgrounds()
+    keys = ("name", "parkCode", "latitude", "longitude", "reservationUrl")  # all the map needs
+    return envelope([{k: c[k] for k in keys} for c in camps], source)
 
 
 @app.route("/api/alerts")
@@ -445,9 +477,27 @@ def api_alerts():
     return envelope(*get_alerts(park_code))
 
 
+@app.route("/api/rating")
+def api_rating():
+    code = request.args.get("parkCode", "")
+    park = next((p for p in get_parks()[0] if p["parkCode"] == code), None)
+    if park is None:
+        abort(404)
+    try:
+        rating = ratings.get_rating(park)
+    except (requests.RequestException, ValueError, KeyError) as exc:
+        # Log the type only: request errors can contain the full request.
+        log.warning("Google rating failed for %s: %s", code, type(exc).__name__)
+        rating = None
+    resp = jsonify(rating)
+    resp.headers["Cache-Control"] = "no-store"  # Google forbids caching ratings
+    return resp
+
+
 @app.route("/healthz")
 def healthz():
-    return {"ok": True, "liveData": bool(nps_api_key()), "partners": affiliates.active()}
+    return {"ok": True, "liveData": bool(nps_api_key()), "partners": affiliates.active(),
+            "ratings": ratings.enabled()}
 
 
 if __name__ == "__main__":

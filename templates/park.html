@@ -7,8 +7,19 @@
 {% block content %}
 <p class="muted">{% for s in states %}<a href="/states/{{ s|lower }}">{{ STATES[s] }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 <h1>{{ park.name }}</h1>
+<p class="rating"><span id="rating" data-park="{{ park.parkCode }}" hidden></span>
+  <a href="{{ reviews_url(park.name, park.states) }}" target="_blank" rel="noopener">Visitor reviews on Google Maps</a></p>
 <p>{{ park.description }}</p>
 <p><a href="/#{{ park.parkCode }}">See it on the map</a>{% if park.url|web_url %} · <a href="{{ park.url|web_url }}">Official park page</a>{% endif %}</p>
+
+{% if insight %}
+<section class="insight">
+  <h2>Is it for you?</h2>
+  <dl><dt>Best for</dt><dd>{{ insight.bestFor }}</dd>
+    <dt>When to go</dt><dd>{{ insight.when }}</dd>
+    <dt>Know before you go</dt><dd>{{ insight.know }}</dd></dl>
+</section>
+{% endif %}
 
 <h2>Current alerts</h2>
 {% if alerts is none %}
@@ -30,18 +41,36 @@
 </section>
 {% endif %}
 
-<h2>Campgrounds</h2>
+<h2 id="camping">Camping</h2>
 {% if campgrounds %}
-<div class="table-wrap"><table>
-  <thead><tr><th>Campground</th><th>Reservable sites</th><th>First-come sites</th><th>Book</th></tr></thead>
-  <tbody>{% for c in campgrounds %}
-    <tr><td>{{ c.name }}</td>
-      <td>{{ c.reservable if c.reservable is not none else '–' }}</td>
-      <td>{{ c.firstCome if c.firstCome is not none else '–' }}</td>
-      <td>{% if c.reservationUrl|web_url %}<a href="{{ c.reservationUrl|web_url }}" target="_blank" rel="noopener">Reserve</a>{% else %}–{% endif %}</td></tr>
-  {% endfor %}</tbody>
-</table></div>
+{% if camp_insights %}<ul>{% for i in camp_insights %}<li>{{ i }}</li>{% endfor %}</ul>{% endif %}
+{% for c in campgrounds %}
+<article class="camp">
+  <h3>{{ c.name }}</h3>
+  {% set facts = [] %}
+  {% if c.totalSites %}{% set _ = facts.append('%s site%s' % (c.totalSites, '' if c.totalSites == 1 else 's')) %}{% endif %}
+  {% if c.reservable %}{% set _ = facts.append('%s reservable' % c.reservable) %}{% endif %}
+  {% if c.firstCome %}{% set _ = facts.append('%s first come, first served' % c.firstCome) %}{% endif %}
+  {% if c.price %}{% set _ = facts.append('Fees: ' ~ c.price) %}{% endif %}
+  {% if facts %}<p><strong>{{ facts|join(' · ') }}</strong></p>{% endif %}
+  {% if c.description %}<p>{{ c.description }}</p>{% endif %}
+  <dl>
+    {% if c.siteTypes %}<dt>Site types</dt><dd>{{ c.siteTypes|join(', ') }}</dd>{% endif %}
+    {% if c.have %}<dt>Amenities</dt><dd>{{ c.have|join(', ') }}</dd>{% endif %}
+    {% if c.lack %}<dt>Not available</dt><dd>{{ c.lack|join(', ') }}</dd>{% endif %}
+    {% if c.rvAllowed is not none %}<dt>RVs</dt><dd>{% if c.rvAllowed %}Allowed{% if c.rvMaxLength %}, up to {{ c.rvMaxLength }} feet{% endif %}{% else %}Not allowed{% endif %}</dd>{% endif %}
+    {% if c.wheelchair %}<dt>Wheelchair access</dt><dd>{{ c.wheelchair }}</dd>{% endif %}
+    {% if c.weather %}<dt>Weather</dt><dd>{{ c.weather }}</dd>{% endif %}
+  </dl>
+  <p>{% if c.reservationUrl|web_url %}<a href="{{ c.reservationUrl|web_url }}" target="_blank" rel="noopener">Reserve</a> · {% endif %}<a href="{{ reviews_url(c.name, park.name) }}" target="_blank" rel="noopener">Reviews on Google Maps</a></p>
+</article>
+{% endfor %}
 {% else %}<p>No campgrounds are listed for this park.</p>{% endif %}
+
+{% if amenities %}<h2 id="amenities">Park amenities</h2>
+<ul class="amenities">{% for a in amenities %}<li><strong>{{ a.name }}</strong>{% if a.places %} <span class="muted">{{ a.places[:3]|join(', ') }}{% if a.places|length > 3 %} and {{ a.places|length - 3 }} more{% endif %}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+{% if park.activities %}<h2>Things to do</h2><p>{{ park.activities|join(', ') }}</p>{% endif %}
+{% if park.weather %}<h2>Weather</h2><p>{{ park.weather }}</p>{% endif %}
 
 {% if park.fees %}<h2>Entrance fees</h2><ul>{% for f in park.fees %}<li>{{ f.title }}: {{ f.cost }}</li>{% endfor %}</ul>{% endif %}
 {% if park.hours %}<h2>Hours</h2>{% for h in park.hours %}<p>{{ h }}</p>{% endfor %}{% endif %}
@@ -50,3 +79,4 @@
 {% if nearby %}<h2>Parks nearby</h2>
 <ul>{% for n in nearby %}<li><a href="{{ park_path(n.park) }}">{{ n.park.name }}</a> <span class="muted">{{ n.miles }} miles in a straight line</span></li>{% endfor %}</ul>{% endif %}
 {% endblock %}
+{% block scripts %}{% if ratings_on %}<script src="{{ url_for('static', filename='js/rating.js') }}" defer></script>{% endif %}{% endblock %}

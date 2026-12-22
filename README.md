@@ -55,7 +55,7 @@ pytest -q                       # run the tests
 API endpoints: `/api/parks`, `/api/campgrounds`, `/api/alerts?parkCode=yose`, `/healthz`.
 
 ### Deploying
-Any Python host works (Render, Railway, Fly.io, Heroku). Start command: `gunicorn app:app` (see `Procfile`). Set `NPS_API_KEY` as an environment variable in the host's dashboard; never commit it.
+Any Python host works (Render, Railway, Fly.io, Heroku). Start command: `gunicorn app:app --workers 1 --threads 8` (see `Procfile`). Set `NPS_API_KEY` as an environment variable in the host's dashboard; never commit it.
 
 ### Partner links (commissions)
 Park pages (`/parks/zion/zion-national-park`) show partner cards. Each card stays hidden until its ID is set in the host's dashboard:
@@ -68,6 +68,11 @@ Park pages (`/parks/zion/zion-national-park`) show partner cards. Each card stay
 | `RV_AFFILIATE_URL` | RV rental (any network) | The full tracking link the network gives you |
 
 Set `SITE_URL` to your public address too, then submit `/sitemap.xml` in Google Search Console. The park code is sent to Stay22 and Viator as the campaign, so their dashboards show which parks earn. After setting an ID, click each link once and check that the click shows up in the partner's dashboard.
+
+### Ratings, insights and amenities
+- **Ratings:** set `GOOGLE_PLACES_KEY` to show Google Maps ratings on park pages. Google bills lookups past a monthly free allowance. `RATINGS_DAILY_LIMIT` (default 30) caps them, but resets when the app restarts, so set a daily quota in the Google Cloud console too. Restrict the key to "Places API (New)". Without a key, pages link to Google Maps reviews.
+- **Insights:** edit the notes for each national park in `insights.py`. Camping comparisons are calculated in `camping.py`.
+- **Amenities and campground details:** live NPS data only, so they need `NPS_API_KEY`.
 
 ### Secrets
 `config.py` and `.env` are git-ignored. The notebook reads keys from `config.py`; copy `config.example.py` to create it.
