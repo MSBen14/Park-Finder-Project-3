@@ -31,13 +31,17 @@ def read_amenities(raw):
     have, lack = [], []
     for key, label in AMENITIES:
         value = (raw or {}).get(key)
+        # NPS sends "Water, but not potable" split in two: ["Water", " but not potable"].
+        if key == "potableWater" and "not potable" in str(value).lower():
+            lack.append(f"{label} (there is water, but it is not safe to drink untreated)")
+            continue
         values = value if isinstance(value, list) else [value]
         values = [str(v).strip() for v in values if v and str(v).strip()]
         yes = [v for v in values if not _is_no(v)]
         if yes:
             notes = []
             for v in yes:  # "Yes - seasonal" -> "seasonal"; year round goes unsaid
-                note = v.lower().removeprefix("yes").strip(" -")
+                note = v.lower().replace("- ", " - ").replace("  ", " ").removeprefix("yes").strip(" -")
                 note = note.replace(" - year round", "").replace("year round", "").strip(" -")
                 if note and note not in notes:
                     notes.append(note)
@@ -64,13 +68,21 @@ def details(raw):
                       if to_int(sites.get(k))],
         "hookups": to_int(sites.get("electricalHookups")),
         "have": have, "lack": lack,
-        "rvAllowed": {"1": True, "0": False}.get(str(access.get("rvAllowed", ""))),
-        "rvMaxLength": to_int(access.get("rvMaxLength")) or None,
+        # NPS sends rvAllowed=0 even for RV parks, so only "1" is trusted.
+        "rvAllowed": str(access.get("rvAllowed", "")) == "1",
+        "rvMaxLength": _rv_length(access.get("rvMaxLength")),
+        "rvInfo": access.get("rvInfo") or "",
         "costs": costs,
         "price": _price(costs),
         "wheelchair": access.get("wheelchairAccess") or "",
         "weather": raw.get("weatherOverview") or "",
     }
+
+
+def _rv_length(value):
+    """0 means "not given", and the data holds typos such as 10000."""
+    feet = to_int(value)
+    return feet if feet and feet <= 100 else None
 
 
 def _price(costs):
@@ -94,6 +106,8 @@ def insights(camps):
         best = max(counted, key=lambda c: c["firstCome"])
         out.append(f"No reservation? {walk_up:,} sites ({share}%) are first come, first served. "
                    f"{best['name']} has the most, with {best['firstCome']:,}.")
+    elif len(counted) < len(camps) or not all(c["reservable"] or c["firstCome"] for c in counted):
+        pass  # some campgrounds give no numbers, so "every" and "all" would be guesses
     elif walk_up:
         out.append(f"All {walk_up:,} listed sites are first come, first served, so arrive early.")
     elif booked:
@@ -112,7 +126,7 @@ def insights(camps):
     for label, sentence in (("Showers", "Showers"), ("Drinking water", "Drinking water"),
                             ("Cell signal", "A cell signal")):
         yes = [c for c in known if any(h.split(" (")[0] == label for h in c["have"])]
-        no = [c for c in known if label in c["lack"]]
+        no = [c for c in known if any(h.split(" (")[0] == label for h in c["lack"])]
         if yes and no:
             names = ", ".join(c["name"] for c in yes[:3])
             more = f" and {len(yes) - 3} more" if len(yes) > 3 else ""
@@ -128,5 +142,6 @@ def insights(camps):
             f"{c['name']} ({c['hookups']:,})" for c in hookups[:4]) + ".")
     if lengths:
         longest = max(lengths, key=lambda c: c["rvMaxLength"])
-        out.append(f"The longest RV allowed is {longest['rvMaxLength']} feet, at {longest['name']}.")
+        out.append(f"The longest RV limit listed is {longest['rvMaxLength']} feet, at {longest['name']}. "
+                   "Check each campground's own limit.")
     return out

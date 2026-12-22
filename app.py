@@ -93,6 +93,8 @@ def _format_fees(fees):
     for fee in fees or []:
         cost = fee.get("cost")
         title = fee.get("title") or fee.get("description", "")[:80]
+        if title.lower().startswith("commercial"):  # tour-bus rates, not for visitors
+            continue
         try:
             cost_text = "Free" if float(cost) == 0 else f"${float(cost):.2f}"
         except (TypeError, ValueError):
@@ -321,12 +323,16 @@ STATES = dict(pair.split(":") for pair in (
     "AS:American Samoa|GU:Guam|MP:Northern Mariana Islands|PR:Puerto Rico|VI:U.S. Virgin Islands"
 ).split("|"))
 
-# Same rule as isNationalPark() in statics/js/logic.js.
 NATIONAL_PARK = re.compile(r"\bNational Parks?\b|\bNational and State Parks\b", re.I)
 
 
+# No designation in NPS data, and only the name sounds like a national park:
+# National Parks of New York Harbor, Wolf Trap National Park for the Performing Arts.
+NOT_NATIONAL_PARKS = {"npnh", "wotr"}
+
+
 def is_national_park(park):
-    return bool(NATIONAL_PARK.search(park["designation"] or park["name"]))
+    return park["parkCode"] not in NOT_NATIONAL_PARKS and bool(NATIONAL_PARK.search(park["designation"] or park["name"]))
 
 
 def slugify(text):
@@ -461,7 +467,8 @@ def not_found(_):
 @app.route("/api/parks")
 def api_parks():
     parks, source = get_parks()
-    return envelope([{**p, "path": park_path(p), "insight": insights.for_park(p["parkCode"])}
+    return envelope([{**p, "path": park_path(p), "nationalPark": is_national_park(p),
+                      "insight": insights.for_park(p["parkCode"])}
                      for p in parks], source)
 
 

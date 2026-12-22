@@ -90,13 +90,7 @@ const searchInput = document.getElementById("park-search");
 const select = document.getElementById("park-select");
 const showAllBox = document.getElementById("show-all-sites");
 
-// "National Park" designations (incl. "National Park & Preserve", "National and
-// State Parks"), but not "National Parkway". Falls back to the name when the
-// data has no designation (the offline snapshot).
-const NATIONAL_PARK = /\bNational Parks?\b|\bNational and State Parks\b/i;
-function isNationalPark(park) {
-  return NATIONAL_PARK.test(park.designation || park.name);
-}
+const isNationalPark = park => park.nationalPark;  // decided by the server
 
 function visibleParks() {
   return showAllBox.checked ? allParks : allParks.filter(isNationalPark);

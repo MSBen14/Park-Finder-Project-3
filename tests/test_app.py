@@ -235,7 +235,8 @@ def test_live_park_page_shows_camping_and_amenities(client, monkeypatch):
     data = {
         "parks": [{"parkCode": "zion", "fullName": "Zion National Park", "states": "UT",
                    "activities": [{"name": "Hiking"}], "weatherInfo": "Hot summers."}],
-        "campgrounds": [_camp("Big Camp", "100", "90", "10", showers=["Hot - Seasonal"]),
+        "campgrounds": [_camp("Big Camp", "100", "90", "10", showers=["Hot - Seasonal"],
+                              potableWater=["Water", " but not potable"]),
                         _camp("Small Camp", "20", "0", "20", showers=["None"])],
         "alerts": [],
         "parksvisitorcenters": [[{"name": "Restroom", "parks": [
@@ -251,6 +252,7 @@ def test_live_park_page_shows_camping_and_amenities(client, monkeypatch):
     for text in ("30 sites (25%) are first come, first served. Small Camp has the most, with 20.",
                  "Showers are listed at only 1 of 2 campgrounds: Big Camp.",
                  "Fees: $20 to $35", "Showers (hot - seasonal)", "up to 40 feet",
+                 "not safe to drink untreated",
                  "Main Center, Trailhead", "Hiking", "Hot summers.", "Best for"):
         assert text in html, text
 
@@ -266,7 +268,7 @@ def test_every_national_park_has_an_insight():
     missing = [p["parkCode"] for p in parkfinder.snapshot_parks()
                if parkfinder.is_national_park(p) and not parkfinder.insights.for_park(p["parkCode"])]
     assert missing == []
-    assert len(parkfinder.insights.INSIGHTS) == 62  # 63 parks; Sequoia & Kings Canyon share a code
+    assert len(parkfinder.insights.INSIGHTS) == 63  # 64 parks; Sequoia & Kings Canyon share a code
 
 
 def test_rating_off_without_key(client):
@@ -293,3 +295,22 @@ def test_rating_lookup_is_live_and_capped(client, monkeypatch):
     assert post.call_count == 1 and get.call_count == 2  # ID reused, rating never cached
     assert third is None
     assert client.get("/api/rating?parkCode=nope").status_code == 404
+
+
+def test_untreated_water_is_never_called_drinking_water():
+    have, lack = parkfinder.camping.read_amenities({"potableWater": ["Water", " but not potable"]})
+    assert have == [] and lack[0].startswith("Drinking water (")
+
+
+def test_unreliable_rv_fields():
+    details = parkfinder.camping.details
+    assert details({"accessibility": {"rvAllowed": "0"}})["rvAllowed"] is False
+    assert details({"accessibility": {"rvMaxLength": "10000"}})["rvMaxLength"] is None
+    assert details({"accessibility": {"rvMaxLength": "0"}})["rvMaxLength"] is None
+
+
+def test_names_that_only_sound_like_national_parks():
+    def park(code, name):
+        return parkfinder.normalize_park({"parkCode": code, "fullName": name})
+    assert not parkfinder.is_national_park(park("wotr", "Wolf Trap National Park for the Performing Arts"))
+    assert parkfinder.is_national_park(park("npsa", "National Park of American Samoa"))

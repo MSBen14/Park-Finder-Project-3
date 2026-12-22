@@ -58,7 +58,7 @@
     {% if c.siteTypes %}<dt>Site types</dt><dd>{{ c.siteTypes|join(', ') }}</dd>{% endif %}
     {% if c.have %}<dt>Amenities</dt><dd>{{ c.have|join(', ') }}</dd>{% endif %}
     {% if c.lack %}<dt>Not available</dt><dd>{{ c.lack|join(', ') }}</dd>{% endif %}
-    {% if c.rvAllowed is not none %}<dt>RVs</dt><dd>{% if c.rvAllowed %}Allowed{% if c.rvMaxLength %}, up to {{ c.rvMaxLength }} feet{% endif %}{% else %}Not allowed{% endif %}</dd>{% endif %}
+    {% if c.rvAllowed or c.rvInfo %}<dt>RVs</dt><dd>{% if c.rvAllowed %}Allowed{% if c.rvMaxLength %}, up to {{ c.rvMaxLength }} feet{% endif %}. {% endif %}{{ c.rvInfo }}</dd>{% endif %}
     {% if c.wheelchair %}<dt>Wheelchair access</dt><dd>{{ c.wheelchair }}</dd>{% endif %}
     {% if c.weather %}<dt>Weather</dt><dd>{{ c.weather }}</dd>{% endif %}
   </dl>
