@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}{{ guide.title }} | ParkFinder{% endblock %}
+{% block description %}{{ guide.intro }}{% endblock %}
+{% block head %}{% if not rows %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
+{% block content %}
+<p class="muted"><a href="/guides">All guides</a></p>
+<h1>{{ guide.title }}</h1>
+{% if rows %}
+<p>{{ guide.intro }}</p>
+<p><strong>{{ rows|length }} national park{{ '' if rows|length == 1 else 's' }}{% if guide.camping %}, {{ rows|map(attribute='items_count')|sum }} campgrounds{% endif %}.</strong> {{ guide.tip }}</p>
+{% if has_partners %}<p class="muted">"Places to stay" links are partner links. ParkFinder may earn a commission if you book, at no extra cost to you.</p>{% endif %}
+<ol class="guide-rows">{% for r in rows %}
+  <li><h2><a href="{{ park_path(r.park) }}">{{ r.park.name }}</a></h2>
+    <p><strong>{{ r.fact }}</strong> <span class="muted">{{ r.park.states }}</span></p>
+    {% if r['items'] %}<ul>{% for i in r['items'][:6] %}<li>{{ i.name }}{% if i.text %} <span class="muted">{{ i.text }}</span>{% endif %}</li>{% endfor %}</ul>
+    {% if r['items']|length > 6 %}<p><a href="{{ park_path(r.park) }}#camping">See {{ r['items']|length - 6 }} more</a></p>{% endif %}{% endif %}
+    <p class="guide-links">{% if r.alerts %}<a href="{{ park_path(r.park) }}#alerts">{{ r.alerts }} current alert{{ '' if r.alerts == 1 else 's' }}</a>{% endif %}
+      {% if r.lodging %}<a href="{{ r.lodging.url }}" target="_blank" rel="sponsored nofollow noopener">Places to stay nearby</a>{% endif %}</p></li>
+{% endfor %}</ol>
+<p class="muted">Calculated from National Park Service data, which can be incomplete. A park or campground missing here may simply not list the detail. {% if guide.camping %}Campgrounds whose description announces a closure are left out. {% endif %}Closures change quickly, so check the park's alerts before you go.</p>
+{% else %}
+<p>This guide needs live National Park Service data, which can't be reached right now. Please try again in a few minutes.</p>
+{% endif %}
+{% endblock %}

@@ -377,3 +377,58 @@ def test_app_is_installable(client):
 def test_checklist_api(client):
     assert client.get("/api/checklist?parkCode=zion").get_json()[0]["label"] == "Entrance fee"
     assert client.get("/api/checklist?parkCode=nope").status_code == 404
+
+
+def _guide_camp(**kw):
+    return {"name": "Camp", "parkCode": "zion", "firstCome": 0, "hookups": 0, "have": [],
+            "lack": [], "price": "$20", "totalSites": 60, "reservable": 0, **kw}
+
+
+def test_guides_pick_the_right_campgrounds():
+    parks = [{"parkCode": "zion"}, {"parkCode": "yose"}]
+    camps = [_guide_camp(name="A", firstCome=5), _guide_camp(name="B", parkCode="yose", firstCome=9),
+             _guide_camp(name="C", parkCode="other", firstCome=50), _guide_camp(name="D", firstCome=None),
+             _guide_camp(name="E", have=["Showers (hot, seasonal)"]), _guide_camp(name="F", lack=["Showers"]),
+             _guide_camp(name="G", firstCome=60, reservable=60),
+             _guide_camp(name="H", firstCome=9, description="CLOSED ALL YEAR 2026"),
+             _guide_camp(name="I", firstCome=1, description="The road is closed in winter.")]
+    rows = parkfinder.guides.build("no-reservation-camping", camps, [], parks)
+    assert [(r["code"], [i["name"] for i in r["items"]]) for r in rows] == [("yose", ["B"]), ("zion", ["A", "I"])]
+    rows = parkfinder.guides.build("campgrounds-with-showers", camps, [], parks)
+    assert rows[0]["items"] == [{"name": "E", "text": "Hot, seasonal, 60 sites, $20"}]
+
+
+def test_fee_guides():
+    f = parkfinder.essentials.normalize_fees
+    fees = [f({"parkCode": "a", "isFeeFreePark": True, "isParkingFeePossible": True}),
+            f({"parkCode": "b", "cashless": "Yes", "fees": [
+                {"entranceFeeType": "Entrance - Private Vehicle", "cost": "35.00"}]})]
+    parks = [{"parkCode": "a"}, {"parkCode": "b"}]
+    free = parkfinder.guides.build("free-national-parks", [], fees, parks)
+    assert [r["code"] for r in free] == ["a"] and "cost extra" in free[0]["fact"]
+    assert [r["fact"] for r in parkfinder.guides.build("card-only-national-parks", [], fees, parks)] == [
+        "$35 per car, card only"]
+
+
+def test_guides_never_publish_the_snapshot(client):
+    assert client.get("/guides").status_code == 200
+    page = client.get("/guides/no-reservation-camping")
+    assert page.status_code == 503 and "noindex" in page.text
+    assert client.get("/guides/nope").status_code == 404
+
+
+def test_activities_are_grouped_and_sorted():
+    act = parkfinder.activities
+    raw = lambda title, name, duration, **kw: {"title": title, "duration": duration,
+                                               "activities": [{"name": name}], **kw}
+    things = [act.normalize(r) for r in (
+        raw("Long", "Hiking", "2-4 Hours", isReservationRequired="true"),
+        raw("Short", "Front-Country Hiking", "30-60 Minutes", season=["Winter"]),
+        raw("Paddle", "Canoeing", ""))]
+    groups = act.overview(["Hiking", "Shopping", "Water Skiing", "Camping", "Stargazing"], things)
+    assert [g["name"] for g in groups] == ["Hiking", "On the water", "Stargazing"]
+    assert [t["title"] for t in groups[0]["things"]] == ["Short", "Long"]
+    assert groups[0]["things"][0]["tags"] == ["30-60 minutes", "Winter only"]
+    assert "Reservation needed" in groups[0]["things"][1]["tags"]
+    assert act.hiking_item(groups)["answer"] == "Yes"
+    assert act.hiking_item([])["answer"] == "Not listed"

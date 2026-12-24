@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}National park trip guides | ParkFinder{% endblock %}
+{% block description %}Which national parks are free, which campgrounds have showers or hookups, and where you can camp without a reservation.{% endblock %}
+{% block content %}
+<h1>Trip guides</h1>
+<p>Each guide compares every national park, using current National Park Service data.</p>
+<ul class="guide-list">{% for slug, g in guides.items() %}
+  <li><a href="/guides/{{ slug }}">{{ g.title }}</a><p>{{ g.intro }}</p></li>
+{% endfor %}</ul>
+{% endblock %}

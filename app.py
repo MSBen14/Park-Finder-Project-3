@@ -20,9 +20,11 @@ import requests
 from flask import (Flask, Response, abort, jsonify, render_template, request,
                    send_from_directory)
 
+import activities
 import affiliates
 import camping
 import essentials
+import guides
 import insights
 import ratings
 
@@ -324,11 +326,14 @@ def get_amenities(park_code):
     return amenities if source == "live" else None
 
 
+def get_all_fees():
+    return load("feespasses", lambda: [
+        essentials.normalize_fees(f) for f in nps_get_all("feespasses")], list, PARKS_TTL)
+
+
 def get_fees(park_code):
     """Entrance, parking and timed-entry facts, or None without live data."""
-    records, _ = load("feespasses", lambda: [
-        essentials.normalize_fees(f) for f in nps_get_all("feespasses")], list, PARKS_TTL)
-    return next((f for f in records if f["parkCode"] == park_code), None)
+    return next((f for f in get_all_fees()[0] if f["parkCode"] == park_code), None)
 
 
 def get_parking(park_code):
@@ -337,10 +342,20 @@ def get_parking(park_code):
     return sorted((x for x in lots if park_code in x["parkCodes"]), key=lambda x: x["name"])
 
 
+def get_activities(park_code):
+    """Activity groups for a park, with specific hikes and more when live."""
+    park = next((p for p in get_parks()[0] if p["parkCode"] == park_code), None)
+    things, _ = load(f"thingstodo:{park_code}", lambda: [
+        activities.normalize(t) for t in nps_get_all("thingstodo", {"parkCode": park_code}, 100)],
+        list, PARKS_TTL)
+    return activities.overview(park["activities"] if park else [], things)
+
+
 def get_checklist(park_code):
     camps = sum(c["parkCode"] == park_code for c in get_campgrounds()[0])
     return essentials.checklist(get_fees(park_code), get_amenities(park_code),
-                                get_parking(park_code), camps)
+                                get_parking(park_code), camps) + [
+        activities.hiking_item(get_activities(park_code))]
 
 
 # --------------------------------------------------------------------------
@@ -420,6 +435,7 @@ def template_helpers():
     return {"canonical": site_url() + request.path, "site_url": site_url(),
             "park_path": park_path, "STATES": STATES,
             "rendered_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
+            "google_verification": os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip(),
             "amazon_active": affiliates.active()["amazon"]}
 
 
@@ -456,7 +472,7 @@ def park_page(code, slug=None):
         "park.html", park=park, states=park_states(park),
         campgrounds=sorted(camps, key=lambda c: c["name"]),
         camp_insights=camping.insights(camps), insight=insights.for_park(code),
-        checklist=get_checklist(code), lots=get_parking(code), park_fees=get_fees(code),
+        checklist=get_checklist(code), things=get_activities(code), lots=get_parking(code), park_fees=get_fees(code),
         amenities=get_amenities(code), ratings_on=ratings.enabled(),
         reviews_url=ratings.reviews_url,
         alerts=alerts if alert_source == "live" else None,  # never print 2023 alerts
@@ -475,6 +491,28 @@ def state_page(code):
     for camp in get_campgrounds()[0]:
         counts[camp["parkCode"]] = counts.get(camp["parkCode"], 0) + 1
     return render_template("state.html", state=STATES[code.upper()], parks=parks, counts=counts)
+
+
+@app.route("/guides")
+def guide_index():
+    return render_template("guides.html", guides=guides.GUIDES)
+
+
+@app.route("/guides/<slug>")
+def guide_page(slug):
+    if slug not in guides.GUIDES:
+        abort(404)
+    (parks, a), (camps, b), (fees, c) = get_parks(), get_campgrounds(), get_all_fees()
+    rows = []
+    if a == b == c == "live":  # never publish a guide from the 2023 snapshot
+        rows = guides.build(slug, camps, fees, [p for p in parks if is_national_park(p)])
+    for row in rows:
+        row["items_count"] = len(row["items"])
+        row["alerts"] = len(get_alerts(row["code"])[0])
+        row["lodging"] = next((x for x in affiliates.partner_links(row["park"])
+                               if x["kind"] == "lodging"), None)
+    return render_template("guide.html", guide=guides.GUIDES[slug], rows=rows,
+                           has_partners=any(r["lodging"] for r in rows)), 200 if rows else 503
 
 
 @app.route("/install")
@@ -508,9 +546,11 @@ def robots():
 
 @app.route("/sitemap.xml")
 def sitemap():
-    parks, _ = get_parks()
+    parks, source = get_parks()
+    live_guides = [f"/guides/{g}" for g in guides.GUIDES] if source == "live" else []
     states = sorted({s.lower() for p in parks for s in park_states(p)})
-    paths = ["/", "/about", "/install", *(f"/states/{s}" for s in states), *map(park_path, parks)]
+    paths = ["/", "/about", "/install", "/guides", *live_guides,
+             *(f"/states/{s}" for s in states), *map(park_path, parks)]
     return Response(render_template("sitemap.xml", paths=paths), mimetype="application/xml")
 
 

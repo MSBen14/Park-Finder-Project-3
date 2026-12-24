@@ -93,3 +93,11 @@ Set `SITE_URL` to your public address too, then submit `/sitemap.xml` in Google 
   keeps opened pages readable offline, and `statics/js/app.js` labels saved copies with their age.
 - `essentials.py` builds the "Before you go" checklist from the NPS `feespasses`, `parkinglots` and
   amenities data. Anything NPS doesn't mention is shown as "Not listed", never as "No".
+
+## Trip guides
+
+`guides.py` compares all national parks from live NPS data (`/guides`). They return 503 instead of
+publishing the 2023 snapshot. Set `GOOGLE_SITE_VERIFICATION` to the code from Google Search Console's
+"HTML tag" option to prove you own the site.
+
+`activities.py` groups each park's activities and lists the specific hikes and other things to do that NPS describes.

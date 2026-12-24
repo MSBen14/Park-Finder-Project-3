@@ -13,13 +13,14 @@
   <meta name="theme-color" content="#1f4a2b">
   <link rel="icon" href="{{ url_for('static', filename='img/icon-192.png') }}">
   <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/apple-touch-icon.png') }}">
+  {% if google_verification %}<meta name="google-site-verification" content="{{ google_verification }}">{% endif %}
   {% block head %}{% endblock %}
   <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
   <p id="saved-copy" class="saved-copy" role="status" hidden></p>
   {% block body %}
-  <nav class="topbar"><a href="/">ParkFinder</a><a href="/install">Get the app</a></nav>
+  <nav class="topbar"><a href="/">ParkFinder</a><span><a href="/guides">Guides</a><a href="/install">Get the app</a></span></nav>
   <main class="page">{% block content %}{% endblock %}</main>
   {% endblock %}
   <footer class="footer">
