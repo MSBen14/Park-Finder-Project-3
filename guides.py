@@ -3,7 +3,7 @@
 Each builder returns rows of {code, fact, items}, best first. "camping" guides
 list campgrounds; "fees" guides list parks.
 """
-import re
+from camping import closed, double_counted
 
 
 def _plural(n, word):
@@ -25,14 +25,6 @@ def _by_park(camps, codes, pick):
     return {code: sorted(rows, key=lambda r: (-r[0], r[1])) for code, rows in parks.items()}
 
 
-def _closed(camp):
-    """True if the campground's own description announces a current closure."""
-    text = f"{camp['name']} {camp.get('description') or ''}"
-    return bool(re.search(r"\bCLOSED\b", text) or re.search(
-        r"temporarily closed|closed until further|closed for the (summer of )?20\d\d|closed all year"
-        r"|been closed since|camping is closed|campground is (currently )?closed(?! (in|from|during))", text, re.I))
-
-
 def _site_rows(camps, codes, field, fact):
     grouped = _by_park(camps, codes, lambda c: c[field] and (
         c[field], _plural(c[field], "site") + (f", {c['price']}" if c["price"] else "")))
@@ -45,8 +37,7 @@ def _site_rows(camps, codes, field, fact):
 def _no_reservation(camps, fees, codes):
     # Some parks count the same sites as both reservable and first come, first
     # served. Those can fill up by booking, so they don't belong on this list.
-    walk_up = [c for c in camps if c["firstCome"] and
-               c["firstCome"] + (c["reservable"] or 0) <= (c["totalSites"] or 0)]
+    walk_up = [c for c in camps if c["firstCome"] and not double_counted(c)]
     return _site_rows(walk_up, codes, "firstCome", "{} first come, first served")
 
 
@@ -124,6 +115,6 @@ GUIDES = {
 
 def build(slug, camps, fees, parks):
     by_code = {p["parkCode"]: p for p in parks}
-    camps = [c for c in camps if not _closed(c)]
+    camps = [c for c in camps if not closed(c)]
     rows = GUIDES[slug]["build"](camps, fees, set(by_code))
     return [{**row, "park": by_code[row["code"]]} for row in rows]

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% from "_macros.html" import search, row with context %}
+{% block title %}Find a park | {{ site_name }}{% endblock %}
+{% block description %}Search every National Park Service site by name or state.{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block content %}
+<h1>Find a park</h1>
+{{ search('find', query) }}
+{% if query %}
+{% if parks %}<p>{{ parks|length }} matches for "{{ query }}".</p>
+<ul class="park-rows">{% for p in parks %}{{ row(p, photo_url(p, "thumb")) }}{% endfor %}</ul>
+{% else %}<p>No parks match "{{ query }}". Try part of the name, like "Smoky", or a state, like "Utah".</p>{% endif %}
+{% endif %}
+{% endblock %}

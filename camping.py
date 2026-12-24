@@ -1,5 +1,6 @@
 """Turn NPS campground records into plain facts. Blank fields mean "unknown",
 so they are left out and never reported as "not available"."""
+import re
 
 AMENITIES = (
     ("potableWater", "Drinking water"), ("toilets", "Toilets"), ("showers", "Showers"),
@@ -79,6 +80,19 @@ def details(raw):
     }
 
 
+def closed(camp):
+    """True if the campground's own description announces a current closure."""
+    text = f"{camp['name']} {camp.get('description') or ''}"
+    return bool(re.search(r"\bCLOSED\b", text) or re.search(
+        r"temporarily closed|closed until further|closed for the (summer of )?20\d\d|closed all year"
+        r"|been closed since|camping is closed|campground is (currently )?closed(?! (in|from|during))", text, re.I))
+
+
+def double_counted(camp):
+    """True if the same sites are listed as both reservable and first come, first served."""
+    return (camp["firstCome"] or 0) + (camp["reservable"] or 0) > (camp["totalSites"] or 0)
+
+
 def _rv_length(value):
     """0 means "not given", and the data holds typos such as 10000."""
     feet = to_int(value)
@@ -98,7 +112,9 @@ def _price(costs):
 def insights(camps):
     """Comparisons across one park's campgrounds, computed from NPS numbers."""
     out = []
-    counted = [c for c in camps if c["reservable"] is not None and c["firstCome"] is not None]
+    camps = [c for c in camps if not closed(c)]
+    counted = [c for c in camps if c["reservable"] is not None and c["firstCome"] is not None
+               and not double_counted(c)]
     booked = sum(c["reservable"] for c in counted)
     walk_up = sum(c["firstCome"] for c in counted)
     if booked and walk_up:

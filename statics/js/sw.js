@@ -1,13 +1,14 @@
 // Always tries the network first, so alerts are fresh whenever there's a signal.
 // Without one, pages opened before are shown from the saved copy; app.js labels
 // them with their age. Alerts, checklists and ratings from /api are never saved.
-const PAGES = "pages-v1";
-const ASSETS = "assets-v1";
+const PAGES = "pages-v2";
+const ASSETS = "assets-v2";
 const MAX_PAGES = 80;
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(ASSETS)
-    .then(c => c.addAll(["/offline", "/statics/css/style.css", "/statics/js/app.js"]))
+    .then(c => c.addAll(["/offline", "/statics/css/style.css", "/statics/js/app.js",
+      "/statics/fonts/national-park.woff2"]))
     .then(() => self.skipWaiting()));
 });
 
@@ -23,7 +24,7 @@ function cacheFor(request) {
     if (request.mode === "navigate") return PAGES;
     if (url.pathname.startsWith("/statics/")) return ASSETS;
     if (["/api/parks", "/api/campgrounds"].includes(url.pathname)) return ASSETS;
-  } else if (url.hostname === "unpkg.com") return ASSETS;  // map library
+  }
   return null;
 }
 
@@ -43,8 +44,7 @@ self.addEventListener("fetch", event => {
   event.respondWith((async () => {
     try {
       const response = await fetch(request);
-      // "opaque" is a normal result for the map library's cross-site files.
-      if ((response.ok && !response.redirected) || response.type === "opaque") {
+      if (response.ok && !response.redirected) {
         event.waitUntil(save(name, request, response.clone()));
       }
       return response;

@@ -85,7 +85,7 @@ def _listed(icon, label, places, missing, yes="Yes", advice=""):
     return _item(icon, label, yes, " ".join(x for x in (detail, advice) if x))
 
 
-def _entry(fees):
+def entry(fees):
     label, icon = "Entrance fee", "🎟️"
     if fees is None:
         return _item(icon, label, UNAVAILABLE, "", "unknown")
@@ -165,7 +165,7 @@ def _reservations(fees):
 
 def checklist(fees, amenities, lots, campground_count):
     """fees and amenities are None when live NPS data can't be reached."""
-    items = [_entry(fees), _parking(fees, amenities, lots), _reservations(fees)]
+    items = [entry(fees), _parking(fees, amenities, lots), _reservations(fees)]
     if fees and (not fees["free"] or fees["parkingFee"]) and fees["cashless"]:
         how = {"Yes": ("Card only, no cash", "warn"), "No": ("Cash accepted", "ok")}.get(
             fees["cashless"], ("Depends where you pay", "warn"))

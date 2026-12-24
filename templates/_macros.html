@@ -1,0 +1,13 @@
+{% macro search(id, value='') %}
+<form class="search" action="/find" role="search" autocomplete="off">
+  <label class="visually-hidden" for="{{ id }}">Find a park by name or state</label>
+  <input id="{{ id }}" name="q" type="search" value="{{ value }}" placeholder="Park or state, like Zion or Utah" required maxlength="80">
+  <button class="button">Search</button>
+</form>
+{% endmacro %}
+
+{% macro row(p, photo) %}
+<li><a class="park-row" href="{{ park_path(p) }}">
+  {% if photo %}<span class="thumb"><img src="{{ photo }}" alt="" loading="lazy" width="72" height="56"></span>{% endif %}
+  <span><strong>{{ p.name }}</strong><small>{% for s in park_states(p) %}{{ STATES[s] }}{% if not loop.last %}, {% endif %}{% endfor %}</small></span></a></li>
+{% endmacro %}

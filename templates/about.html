@@ -1,16 +1,16 @@
 {% extends "base.html" %}
-{% block title %}About, partner links and privacy | ParkFinder{% endblock %}
-{% block description %}How ParkFinder works, how it makes money and what data it handles.{% endblock %}
+{% block title %}About, partner links and privacy | {{ site_name }}{% endblock %}
+{% block description %}How {{ site_name }} works, how it makes money and what data it handles.{% endblock %}
 {% block content %}
-<h1>About ParkFinder</h1>
-<p>ParkFinder puts National Park Service parks, campgrounds and alerts on one map. It is an independent project, not affiliated with or endorsed by the National Park Service.</p>
+<h1>About {{ site_name }}</h1>
+<p>{{ site_name }} puts National Park Service parks, campgrounds and alerts on one map. It is an independent project, not affiliated with or endorsed by the National Park Service.</p>
 <h2>Where the information comes from</h2>
 <p>Alerts, fees, hours, amenities and campground details come from the National Park Service. The "Is it for you?" notes are planning summaries drafted with AI from general knowledge, not first-hand reviews. Camping comparisons and trip guides are calculated from National Park Service numbers. Ratings, where shown, come from Google Maps.</p>
 <h2>Partner links</h2>
 {% if partners.values()|select|list %}
-<p>Park pages and guides include links to travel and shopping partners. If you book or buy through one, ParkFinder may earn a commission at no extra cost to you.{% if partners.amazon %} As an Amazon Associate I earn from qualifying purchases.{% endif %}</p>
+<p>Park pages and guides include links to travel and shopping partners. If you book or buy through one, {{ site_name }} may earn a commission at no extra cost to you.{% if partners.amazon %} As an Amazon Associate I earn from qualifying purchases.{% endif %}</p>
 <p>Campground "Reserve" links and official park links earn nothing.</p>
-{% else %}<p>ParkFinder has no partner links at the moment.</p>{% endif %}
+{% else %}<p>{{ site_name }} has no partner links at the moment.</p>{% endif %}
 <h2>Privacy</h2>
-<p>ParkFinder has no accounts, sets no cookies of its own and runs no analytics. Our host may keep standard server logs. Map images and scripts load from other companies' servers, which receive your IP address.{% if partners.values()|select|list %} Partner sites use their own cookies after you click through, under their own privacy policies.{% endif %}</p>
+<p>{{ site_name }} has no accounts, sets no cookies of its own and runs no analytics. Our host may keep standard server logs. Map images and some park photos load from other companies' servers, which receive your IP address.{% if partners.values()|select|list %} Partner sites use their own cookies after you click through, under their own privacy policies.{% endif %}</p>
 {% endblock %}

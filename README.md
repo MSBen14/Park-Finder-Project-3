@@ -21,7 +21,7 @@ Our ParkFinder application will provide a unique and engaging way for visitors t
 - Flask App: Routes - Index, Data page
 - HTML:
   -  CSS: Bootstrap Class Jumbotron 
-  -  JS: Leaflet Plotly, papa.parse libraries
+  -  JS: Leaflet
 
 ## Challenges
 
@@ -101,3 +101,10 @@ publishing the 2023 snapshot. Set `GOOGLE_SITE_VERIFICATION` to the code from Go
 "HTML tag" option to prove you own the site.
 
 `activities.py` groups each park's activities and lists the specific hikes and other things to do that NPS describes.
+
+## Design and naming
+
+- `SITE_NAME` changes the site's name everywhere, including the installed app.
+- `tools/fetch_photos.py` refreshes the park photos in `statics/photos` (NPS photos only, credits kept).
+- Leaflet, its cluster plugin and the National Park font are served from this repository; licences sit beside them.
+- `gunicorn.conf.py` loads park data when the server starts, so the first visitor doesn't wait for it.

@@ -1,16 +1,22 @@
 {% extends "base.html" %}
-{% block title %}{{ park.name }}: campgrounds, alerts, fees and hours | ParkFinder{% endblock %}
+{% block title %}{{ park.name }}: campgrounds, alerts, fees and hours | {{ site_name }}{% endblock %}
 {% block description %}Plan a trip to {{ park.name }}: {{ campgrounds|length }} campground{{ '' if campgrounds|length == 1 else 's' }}, entrance fees, hours, park alerts and other parks nearby.{% endblock %}
 {% block head %}
 <script type="application/ld+json">{{ {"@context": "https://schema.org", "@type": "TouristAttraction", "name": park.name, "description": park.description, "url": canonical, "address": park.address}|tojson }}</script>
 {% endblock %}
-{% block content %}
-<p class="muted">{% for s in states %}<a href="/states/{{ s|lower }}">{{ STATES[s] }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
-<h1>{{ park.name }}</h1>
-{% if park.photo and park.photo.url|web_url %}
-<figure class="photo"><img src="{{ park.photo.url }}?maxwidth=1300&amp;maxheight=1300&amp;autorotate=false" alt="{{ park.photo.alt }}" onerror="this.parentNode.remove()">
-  <figcaption>{{ park.photo.credit }}</figcaption></figure>
-{% endif %}
+{% block image %}{% set og = photo_url(park, 'hero') %}{{ (site_url ~ og if og.startswith('/') else og) or site_url ~ '/statics/img/hero.jpg' }}{% endblock %}
+{% block body %}
+{% set photo = photo_url(park, 'hero') %}
+<main id="main">
+<div class="park-hero">
+  {% if photo %}<img class="hero-photo" src="{{ photo }}"{% if photo.startswith('/') %} srcset="{{ photo_url(park, 'card') }} 720w, {{ photo }} 1500w" sizes="100vw"{% endif %} alt="{{ park_photo(park).alt }}" fetchpriority="high">{% endif %}
+  <div class="park-title">
+    <p>{% for s in states %}<a href="/states/{{ s|lower }}">{{ STATES[s] }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+    <h1>{{ park.name }}</h1>
+  </div>
+  {% if photo %}<p class="credit">{{ park_photo(park).credit }}</p>{% endif %}
+</div>
+<div class="page">
 <div class="actions">
   {% if park.latitude is not none and park.longitude is not none %}<a class="button" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ park.latitude }},{{ park.longitude }}" target="_blank" rel="noopener">Get directions</a>{% endif %}
   {% if park.phone %}<a class="button secondary" href="tel:{{ park.phone|replace(' ', '') }}">Call {{ park.phone }}</a>{% endif %}
@@ -23,9 +29,13 @@
 
 <section id="before">
   <h2>Before you go</h2>
-  <ul class="checklist">{% for i in checklist %}
-    <li class="{{ i.level }}"><span class="icon" aria-hidden="true">{{ i.icon }}</span>
-      <div><span class="label">{{ i.label }}</span><strong>{{ i.answer }}</strong>{% if i.detail %}<p>{{ i.detail }}</p>{% endif %}</div></li>
+  {% set main = ['Entrance fee', 'Parking', 'Reservations', 'Paying'] %}
+  <ul class="key-facts">{% for i in checklist if i.label in main %}
+    <li class="{{ i.level }}"><span class="label">{{ i.label }}</span><strong>{{ i.answer }}</strong>{% if i.detail %}<p>{{ i.detail }}</p>{% endif %}</li>
+  {% endfor %}</ul>
+  <ul class="checklist">{% for i in checklist if i.label not in main %}
+    <li class="{{ i.level }}">{% if i.detail %}<details><summary><span class="icon" aria-hidden="true">{{ i.icon }}</span><span>{{ i.label }}</span><strong>{{ i.answer }}</strong></summary><p>{{ i.detail }}</p></details>
+      {% else %}<div class="fact"><span class="icon" aria-hidden="true">{{ i.icon }}</span><span>{{ i.label }}</span><strong>{{ i.answer }}</strong></div>{% endif %}</li>
   {% endfor %}</ul>
   <p class="muted">"Not listed" means the National Park Service doesn't mention it. It may still exist.</p>
 </section>
@@ -66,7 +76,7 @@
 {% if partners %}
 <section aria-labelledby="plan">
   <h2 id="plan">Plan your stay</h2>
-  <p class="disclosure">Partner links: ParkFinder may earn a commission if you book or buy, at no extra cost to you.{% if amazon_active %} As an Amazon Associate I earn from qualifying purchases.{% endif %}</p>
+  <p class="disclosure">Partner links: {{ site_name }} may earn a commission if you book or buy, at no extra cost to you.{% if amazon_active %} As an Amazon Associate I earn from qualifying purchases.{% endif %}</p>
   <div class="partners">
   {% for p in partners %}
     <div class="partner"><h3>{{ p.title }}</h3><p>{{ p.text }}</p>
@@ -99,6 +109,7 @@
 {% for c in campgrounds %}
 <article class="camp">
   <h3>{{ c.name }}</h3>
+  {% if is_closed(c) %}<p class="warning">The park's description mentions a closure. Check before you go.</p>{% endif %}
   {% set facts = [] %}
   {% if c.totalSites %}{% set _ = facts.append('%s site%s' % (c.totalSites, '' if c.totalSites == 1 else 's')) %}{% endif %}
   {% if c.reservable %}{% set _ = facts.append('%s reservable' % c.reservable) %}{% endif %}
@@ -129,5 +140,7 @@
 
 {% if nearby %}<h2>Parks nearby</h2>
 <ul>{% for n in nearby %}<li><a href="{{ park_path(n.park) }}">{{ n.park.name }}</a> <span class="muted">{{ n.miles }} miles in a straight line</span></li>{% endfor %}</ul>{% endif %}
+</div>
+</main>
 {% endblock %}
 {% block scripts %}{% if ratings_on %}<script src="{{ url_for('static', filename='js/rating.js') }}" defer></script>{% endif %}{% endblock %}

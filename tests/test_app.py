@@ -1,3 +1,5 @@
+import time
+from concurrent.futures import ThreadPoolExecutor
 from unittest import mock
 
 import pytest
@@ -25,8 +27,8 @@ def test_home_renders(client):
 
 
 def test_static_assets_served(client):
-    for path in ("/statics/js/logic.js", "/statics/js/bar.js",
-                 "/statics/css/style.css", "/statics/img/park.png", "/statics/img/camping.png"):
+    for path in ("/statics/js/logic.js", "/statics/vendor/leaflet.js",
+                 "/statics/css/style.css", "/statics/img/hero.jpg", "/statics/img/camping.png"):
         assert client.get(path).status_code == 200, path
 
 
@@ -36,7 +38,7 @@ def test_snapshot_parks_without_key(client):
     codes = {p["parkCode"] for p in body["data"]}
     assert "grca" in codes and len(codes) == len(body["data"])
     grca = next(p for p in body["data"] if p["parkCode"] == "grca")
-    assert grca["latitude"] and grca["address"]
+    assert grca["latitude"] and grca["path"]
 
 
 def test_snapshot_campgrounds_and_alerts(client):
@@ -78,7 +80,9 @@ def test_live_api_used_when_key_set(client, monkeypatch):
     assert get.call_count == 1
     assert get.call_args.kwargs["headers"] == {"X-Api-Key": "test-key"}
     assert body["source"] == "live"
-    p = body["data"][0]
+    assert "fees" not in body["data"][0]  # the map download stays small
+    monkeypatch.setenv("NPS_API_KEY", "test-key")
+    p = parkfinder.get_parks()[0][0]
     assert p["fees"] == [{"title": "Private Vehicle", "cost": "$35.00"}]
     assert p["address"] == "1 Zion Park Blvd, Springdale, UT 84767"
 
@@ -366,7 +370,7 @@ def test_only_nps_photos_are_used():
 
 
 def test_app_is_installable(client):
-    manifest = client.get("/statics/manifest.webmanifest").get_json(force=True)
+    manifest = client.get("/manifest.webmanifest").get_json(force=True)
     for icon in manifest["icons"]:
         assert client.get(icon["src"]).status_code == 200
     assert client.get("/sw.js").mimetype == "text/javascript"
@@ -381,7 +385,8 @@ def test_checklist_api(client):
 
 def _guide_camp(**kw):
     return {"name": "Camp", "parkCode": "zion", "firstCome": 0, "hookups": 0, "have": [],
-            "lack": [], "price": "$20", "totalSites": 60, "reservable": 0, **kw}
+            "lack": [], "price": "$20", "totalSites": 60, "reservable": 0,
+            "rvMaxLength": None, **kw}
 
 
 def test_guides_pick_the_right_campgrounds():
@@ -432,3 +437,70 @@ def test_activities_are_grouped_and_sorted():
     assert "Reservation needed" in groups[0]["things"][1]["tags"]
     assert act.hiking_item(groups)["answer"] == "Yes"
     assert act.hiking_item([])["answer"] == "Not listed"
+
+
+def test_find_works_without_javascript(client):
+    assert client.get("/find?q=zion").headers["Location"] == ZION
+    assert "matches for" in client.get("/find?q=utah").text
+    assert "No parks match" in client.get("/find?q=%3Cscript%3Ezz").text
+    assert "<script>zz" not in client.get("/find?q=%3Cscript%3Ezz").text
+    assert client.get("/find").status_code == 200
+
+
+def test_search_ignores_accents(monkeypatch):
+    park = {"parkCode": "hale", "name": "Haleakal\u0101 National Park", "states": "HI", "designation": "National Park"}
+    monkeypatch.setattr(parkfinder, "get_parks", lambda: ([park], "live"))
+    assert parkfinder.find_parks("haleakala") == [park]
+
+
+def test_site_name_is_configurable(client, monkeypatch):
+    monkeypatch.setenv("SITE_NAME", "Trail & Tap")
+    home = client.get("/").text
+    assert "Trail &amp; Tap" in home and "ParkFinder" not in home
+    assert client.get("/manifest.webmanifest").get_json(force=True)["name"] == "Trail & Tap"
+
+
+def test_one_bad_record_does_not_lose_the_rest():
+    good = {"parkCode": "zion", "fullName": "Zion"}
+    bad = {"parkCode": "bad", "images": "not a list of images", "contacts": "?"}
+    assert [p["name"] for p in parkfinder.each(parkfinder.normalize_park, [bad, good])] == ["Zion"]
+    with pytest.raises((TypeError, AttributeError)):
+        parkfinder.each(parkfinder.normalize_park, [bad])
+
+
+def test_simultaneous_visitors_share_one_load():
+    calls = []
+
+    def slow():
+        calls.append(1)
+        time.sleep(0.05)
+        return "data"
+    with ThreadPoolExecutor(8) as pool:
+        results = list(pool.map(lambda _: parkfinder.cached("shared", 60, slow), range(8)))
+    assert results == ["data"] * 8 and len(calls) == 1
+
+
+def test_double_counted_and_closed_campgrounds_make_no_claims():
+    camps = [_guide_camp(name="A", firstCome=60, reservable=60),
+             _guide_camp(name="B", firstCome=60, description="CLOSED ALL YEAR 2026")]
+    assert not any("first come" in line for line in parkfinder.camping.insights(camps))
+
+
+def test_security_headers_and_uppercase_codes(client):
+    resp = client.get("/")
+    assert "default-src 'self'" in resp.headers["Content-Security-Policy"]
+    assert client.get("/parks/ZION").headers["Location"] == "/parks/zion"
+
+
+def test_every_stored_photo_exists_and_is_credited(client):
+    assert len(parkfinder.LOCAL_PHOTOS) > 50
+    for code, photo in parkfinder.LOCAL_PHOTOS.items():
+        assert photo["credit"].startswith("NPS")
+        for size in ("thumb", "card", "hero"):
+            assert client.get(parkfinder.photo_url({"parkCode": code}, size)).status_code == 200
+
+
+def test_urgent_alerts_come_first(monkeypatch):
+    alerts = [{"parkCode": "zion", "category": c} for c in ("Information", "Park Closure", "Danger")]
+    monkeypatch.setattr(parkfinder, "load", lambda *a: (alerts, "live"))
+    assert [a["category"] for a in parkfinder.get_alerts("zion")[0]] == ["Danger", "Park Closure", "Information"]

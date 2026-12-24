@@ -13,22 +13,27 @@
   setInterval(checkAge, 60 * 1000);
   ["online", "offline", "pageshow"].forEach(e => window.addEventListener(e, checkAge));
 
+  // Photos come from nps.gov. Remove any that fail instead of showing a broken icon.
+  document.addEventListener("error", e => { if (e.target.tagName === "IMG") e.target.remove(); }, true);
+  document.querySelectorAll("img").forEach(i => { if (i.complete && !i.naturalWidth && i.loading !== "lazy") i.remove(); });
+
   if ("serviceWorker" in navigator) {
     // The first page loads before the worker exists, so save it by hand.
     const firstVisit = !navigator.serviceWorker.controller;
     navigator.serviceWorker.register("/sw.js").then(() => navigator.serviceWorker.ready).then(async () => {
       if (!firstVisit || !navigator.onLine) return;
-      await (await caches.open("pages-v1")).add(location.pathname);
-      const assets = await caches.open("assets-v1");
+      await (await caches.open("pages-v2")).add(location.pathname);
+      const assets = await caches.open("assets-v2");
       const files = [...document.querySelectorAll('script[src], link[rel="stylesheet"], img[src^="/"]')]
         .map(x => x.src || x.href).filter(u => u.startsWith(location.origin));
+      if (document.getElementById("map")) files.push("/api/parks", "/api/campgrounds");
       await Promise.all(files.map(u => assets.add(u)));
     }).catch(console.error);
   }
 
   const list = document.getElementById("saved-parks");
   if (list && "caches" in window) {
-    caches.open("pages-v1").then(c => c.keys()).then(keys => {
+    caches.open("pages-v2").then(c => c.keys()).then(keys => {
       const paths = [...new Set(keys.map(k => new URL(k.url).pathname))].filter(p => p.startsWith("/parks/"));
       list.replaceChildren(...(paths.length ? paths : [null]).map(path => {
         const li = document.createElement("li");

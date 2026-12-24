@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ guide.title }} | ParkFinder{% endblock %}
+{% block title %}{{ guide.title }} | {{ site_name }}{% endblock %}
 {% block description %}{{ guide.intro }}{% endblock %}
 {% block head %}{% if not rows %}<meta name="robots" content="noindex">{% endif %}{% endblock %}
 {% block content %}
@@ -8,7 +8,7 @@
 {% if rows %}
 <p>{{ guide.intro }}</p>
 <p><strong>{{ rows|length }} national park{{ '' if rows|length == 1 else 's' }}{% if guide.camping %}, {{ rows|map(attribute='items_count')|sum }} campgrounds{% endif %}.</strong> {{ guide.tip }}</p>
-{% if has_partners %}<p class="muted">"Places to stay" links are partner links. ParkFinder may earn a commission if you book, at no extra cost to you.</p>{% endif %}
+{% if has_partners %}<p class="muted">"Places to stay" links are partner links. {{ site_name }} may earn a commission if you book, at no extra cost to you.</p>{% endif %}
 <ol class="guide-rows">{% for r in rows %}
   <li><h2><a href="{{ park_path(r.park) }}">{{ r.park.name }}</a></h2>
     <p><strong>{{ r.fact }}</strong> <span class="muted">{{ r.park.states }}</span></p>

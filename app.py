@@ -7,6 +7,7 @@ flagged to the UI as stale, so old alerts are never shown as current).
 import ast
 import csv
 import datetime
+import json
 import logging
 import math
 import os
@@ -14,7 +15,9 @@ import re
 import threading
 import time
 import unicodedata
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 from flask import (Flask, Response, abort, jsonify, render_template, request,
@@ -30,6 +33,11 @@ import ratings
 
 BASE_DIR = Path(__file__).resolve().parent
 SNAPSHOT_DIR = BASE_DIR / "statics" / "data"
+PHOTO_DIR = BASE_DIR / "statics" / "photos"  # filled by tools/fetch_photos.py
+try:
+    LOCAL_PHOTOS = json.loads((PHOTO_DIR / "photos.json").read_text())
+except FileNotFoundError:
+    LOCAL_PHOTOS = {}
 NPS_BASE_URL = "https://developer.nps.gov/api/v1"
 SNAPSHOT_LABEL = "April 2023 snapshot"
 
@@ -52,6 +60,7 @@ def nps_api_key():
 # --------------------------------------------------------------------------
 _cache = {}
 _cache_lock = threading.Lock()
+_loading = {}
 
 
 def cached(key, ttl, loader=None):
@@ -61,12 +70,18 @@ def cached(key, ttl, loader=None):
         hit = _cache.get(key)
         if hit and now - hit[0] < ttl:
             return hit[1]
-    if loader is None:
-        return None
-    value = loader()
-    with _cache_lock:
-        _cache[key] = (now, value)
-    return value
+        if loader is None:
+            return None
+        loading = _loading.setdefault(key, threading.Lock())
+    with loading:  # one visitor loads; anyone else asking waits for the result
+        with _cache_lock:
+            hit = _cache.get(key)
+            if hit and time.time() - hit[0] < ttl:
+                return hit[1]
+        value = loader()
+        with _cache_lock:
+            _cache[key] = (time.time(), value)
+        return value
 
 
 def clear_cache():
@@ -84,6 +99,23 @@ def _to_float(value):
         return None
 
 
+def each(normalize, records):
+    """Normalise every record, skipping malformed ones, so one bad entry can't
+    take down the whole list. If all of them fail, the format has changed."""
+    out, error = [], None
+    for raw in records:
+        try:
+            out.append(normalize(raw))
+        except (TypeError, ValueError, AttributeError, KeyError) as exc:
+            error = exc
+    if error:
+        log.warning("%s skipped %d of %d records: %r", normalize.__name__,
+                    len(records) - len(out), len(records), error)
+        if not out:
+            raise error
+    return out
+
+
 def _format_address(addresses):
     if not addresses:
         return ""
@@ -97,7 +129,7 @@ def _format_fees(fees):
     out = []
     for fee in fees or []:
         cost = fee.get("cost")
-        title = fee.get("title") or fee.get("description", "")[:80]
+        title = fee.get("title") or (fee.get("description") or "")[:80]
         if title.lower().startswith("commercial"):  # tour-bus rates, not for visitors
             continue
         try:
@@ -291,13 +323,13 @@ def load(kind, live_loader, snapshot_loader, ttl):
 
 def get_parks():
     return load("parks",
-                lambda: [normalize_park(p) for p in nps_get_all("parks")],
+                lambda: each(normalize_park, nps_get_all("parks")),
                 snapshot_parks, PARKS_TTL)
 
 
 def get_campgrounds():
     return load("campgrounds",
-                lambda: [normalize_campground(c) for c in nps_get_all("campgrounds")],
+                lambda: each(normalize_campground, nps_get_all("campgrounds")),
                 snapshot_campgrounds, CAMPGROUNDS_TTL)
 
 
@@ -307,9 +339,11 @@ def get_alerts(park_code):
     # rate limit (~1,000 requests/hour per key) however many parks users open.
     records, source = load(
         "alerts",
-        lambda: [normalize_alert(a) for a in nps_get_all("alerts")],
+        lambda: each(normalize_alert, nps_get_all("alerts")),
         snapshot_alerts, ALERTS_TTL)
-    return [a for a in records if a["parkCode"] == park_code], source
+    urgent = {"Danger": 0, "Park Closure": 1, "Caution": 2}
+    return sorted((a for a in records if a["parkCode"] == park_code),
+                  key=lambda a: urgent.get(a["category"], 3)), source
 
 
 def get_amenities(park_code):
@@ -326,9 +360,18 @@ def get_amenities(park_code):
     return amenities if source == "live" else None
 
 
+def warm_up():
+    """Load the shared data in parallel when the site starts."""
+    if not nps_api_key():
+        return
+    with ThreadPoolExecutor(5) as pool:
+        for job in (get_parks, get_campgrounds, get_all_fees, lambda: get_alerts(""),
+                    lambda: get_parking("")):
+            pool.submit(job)
+
+
 def get_all_fees():
-    return load("feespasses", lambda: [
-        essentials.normalize_fees(f) for f in nps_get_all("feespasses")], list, PARKS_TTL)
+    return load("feespasses", lambda: each(essentials.normalize_fees, nps_get_all("feespasses")), list, PARKS_TTL)
 
 
 def get_fees(park_code):
@@ -337,16 +380,14 @@ def get_fees(park_code):
 
 
 def get_parking(park_code):
-    lots, _ = load("parkinglots", lambda: [
-        essentials.normalize_lot(x) for x in nps_get_all("parkinglots")], list, PARKS_TTL)
+    lots, _ = load("parkinglots", lambda: each(essentials.normalize_lot, nps_get_all("parkinglots")), list, PARKS_TTL)
     return sorted((x for x in lots if park_code in x["parkCodes"]), key=lambda x: x["name"])
 
 
 def get_activities(park_code):
     """Activity groups for a park, with specific hikes and more when live."""
     park = next((p for p in get_parks()[0] if p["parkCode"] == park_code), None)
-    things, _ = load(f"thingstodo:{park_code}", lambda: [
-        activities.normalize(t) for t in nps_get_all("thingstodo", {"parkCode": park_code}, 100)],
+    things, _ = load(f"thingstodo:{park_code}", lambda: each(activities.normalize, nps_get_all("thingstodo", {"parkCode": park_code}, 100)),
         list, PARKS_TTL)
     return activities.overview(park["activities"] if park else [], things)
 
@@ -430,10 +471,41 @@ def web_url(url):
     return url if re.match(r"https?://", url or "", re.I) else ""
 
 
+def site_name():
+    return os.environ.get("SITE_NAME", "").strip() or "ParkFinder"
+
+
+def park_photo(park):
+    """{"url", "alt", "credit"} for the photo shown, or None."""
+    return LOCAL_PHOTOS.get(park["parkCode"]) or park.get("photo")
+
+
+def photo_url(park, size):
+    """size is "thumb", "card" or "hero". "" when there is no quick photo."""
+    if park["parkCode"] in LOCAL_PHOTOS:
+        return f"/statics/photos/{park['parkCode']}-{size}.webp"
+    url = web_url((park.get("photo") or {}).get("url"))
+    # nps.gov is slow to make new sizes, so ask for only one, and never in lists.
+    return f"{url}?width=1000&quality=75" if url and size != "thumb" else ""
+
+
+@app.after_request
+def security_headers(resp):
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    resp.headers.setdefault("Content-Security-Policy", (
+        "default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; "
+        "object-src 'none'; base-uri 'self'; frame-ancestors 'none'"))
+    if request.path.startswith(("/statics/photos/", "/statics/fonts/", "/statics/vendor/")):
+        resp.headers["Cache-Control"] = "public, max-age=604800"
+    return resp
+
+
 @app.context_processor
 def template_helpers():
-    return {"canonical": site_url() + request.path, "site_url": site_url(),
-            "park_path": park_path, "STATES": STATES,
+    return {"site_name": site_name(), "photo_url": photo_url, "park_photo": park_photo, "is_closed": camping.closed,
+            "canonical": site_url() + request.path, "site_url": site_url(),
+            "park_path": park_path, "park_states": park_states, "STATES": STATES,
             "rendered_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "google_verification": os.environ.get("GOOGLE_SITE_VERIFICATION", "").strip(),
             "amazon_active": affiliates.active()["amazon"]}
@@ -450,11 +522,55 @@ def envelope(data, source):
 # --------------------------------------------------------------------------
 # Routes
 # --------------------------------------------------------------------------
+WELL_KNOWN = ("yose", "grca", "zion", "yell", "glac", "acad", "arch", "romo")
+
+
+def park_card(park):
+    """What a photo card shows about a park."""
+    entry = essentials.entry(get_fees(park["parkCode"]))
+    return {"park": park, "photo": photo_url(park, "card"), "insight": insights.for_park(park["parkCode"]),
+            "fee": entry["answer"] if entry["level"] != "unknown" else ""}
+
+
 @app.route("/")
 def home():
     parks, _ = get_parks()
-    parks = sorted(filter(is_national_park, parks), key=lambda p: p["name"])
-    return render_template("index.html", national_parks=parks)
+    national = sorted(filter(is_national_park, parks), key=lambda p: p["name"])
+    by_code = {p["parkCode"]: p for p in national}
+    counts = {}
+    for park in parks:
+        for state in park_states(park):
+            counts[state] = counts.get(state, 0) + 1
+    return render_template(
+        "index.html", national_parks=national, total=len(parks),
+        cards=[park_card(by_code[c]) for c in WELL_KNOWN if c in by_code],
+        state_counts=sorted(counts.items(), key=lambda x: STATES[x[0]]))
+
+
+def find_parks(query):
+    """National parks first. Matches a name, park code, state or state code."""
+    q = _plain(query)
+    if not q:
+        return []
+    found = [p for p in get_parks()[0]
+             if q in _plain(p["name"]) or q == p["parkCode"]
+             or any(q == s.lower() or q == _plain(STATES[s]) for s in park_states(p))]
+    return sorted(found, key=lambda p: (not is_national_park(p), not _plain(p["name"]).startswith(q), p["name"]))
+
+
+def _plain(text):
+    """Lower case without accents, so "haleakala" finds Haleakalā."""
+    text = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in text if c.isalnum() or c.isspace()).lower().strip()
+
+
+@app.route("/find")
+def find():
+    query = (request.args.get("q") or "").strip()[:80]
+    parks = find_parks(query)
+    if len(parks) == 1:
+        return Response(status=302, headers={"Location": park_path(parks[0])})
+    return render_template("find.html", query=query, parks=parks)
 
 
 @app.route("/parks/<code>")
@@ -463,6 +579,8 @@ def park_page(code, slug=None):
     parks, _ = get_parks()
     park = next((p for p in parks if p["parkCode"] == code), None)
     if park is None:
+        if code != code.lower():
+            return Response(status=301, headers={"Location": f"/parks/{quote(code.lower())}"})
         abort(404)
     if request.path != park_path(park):
         return Response(status=301, headers={"Location": park_path(park)})
@@ -472,7 +590,8 @@ def park_page(code, slug=None):
         "park.html", park=park, states=park_states(park),
         campgrounds=sorted(camps, key=lambda c: c["name"]),
         camp_insights=camping.insights(camps), insight=insights.for_park(code),
-        checklist=get_checklist(code), things=get_activities(code), lots=get_parking(code), park_fees=get_fees(code),
+        checklist=get_checklist(code), things=get_activities(code),
+        lots=get_parking(code), park_fees=get_fees(code),
         amenities=get_amenities(code), ratings_on=ratings.enabled(),
         reviews_url=ratings.reviews_url,
         alerts=alerts if alert_source == "live" else None,  # never print 2023 alerts
@@ -554,6 +673,24 @@ def sitemap():
     return Response(render_template("sitemap.xml", paths=paths), mimetype="application/xml")
 
 
+@app.route("/manifest.webmanifest")
+def manifest():
+    icon = lambda name, size, **kw: {"src": f"/statics/img/{name}.png", "sizes": f"{size}x{size}",
+                                     "type": "image/png", **kw}
+    return Response(json.dumps({
+        "id": "/", "name": site_name(), "short_name": site_name(),
+        "description": "What to know before you visit a national park.",
+        "start_url": "/", "scope": "/", "display": "standalone",
+        "background_color": "#ffffff", "theme_color": "#12291c", "categories": ["travel", "navigation"],
+        "icons": [icon("icon-192", 192), icon("icon-512", 512), icon("icon-maskable", 512, purpose="maskable")],
+    }), mimetype="application/manifest+json")
+
+
+@app.errorhandler(500)
+def server_error(_):
+    return render_template("500.html"), 500
+
+
 @app.errorhandler(404)
 def not_found(_):
     return render_template("404.html"), 404
@@ -562,8 +699,10 @@ def not_found(_):
 @app.route("/api/parks")
 def api_parks():
     parks, source = get_parks()
-    drop = {"activities", "weather", "directions", "photo", "phone"}
-    return envelope([{**{k: v for k, v in p.items() if k not in drop}, "path": park_path(p), "nationalPark": is_national_park(p),
+    drop = {"activities", "weather", "directions", "phone", "description", "fees", "hours", "address", "photo"}
+    return envelope([{**{k: v for k, v in p.items() if k not in drop}, "photo": photo_url(p, "card"),
+                      "stateNames": [STATES[s] for s in park_states(p)],
+                      "path": park_path(p), "nationalPark": is_national_park(p),
                       "insight": insights.for_park(p["parkCode"])}
                      for p in parks], source)
 
@@ -585,7 +724,7 @@ def api_alerts():
 
 @app.route("/api/checklist")
 def api_checklist():
-    code = request.args.get("parkCode", "")
+    code = (request.args.get("parkCode") or "").strip().lower()
     if not any(p["parkCode"] == code for p in get_parks()[0]):
         abort(404)
     return jsonify(get_checklist(code))
@@ -593,7 +732,7 @@ def api_checklist():
 
 @app.route("/api/rating")
 def api_rating():
-    code = request.args.get("parkCode", "")
+    code = (request.args.get("parkCode") or "").strip().lower()
     park = next((p for p in get_parks()[0] if p["parkCode"] == code), None)
     if park is None:
         abort(404)
