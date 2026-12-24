@@ -1,4 +1,4 @@
-"""ParkFinder Flask app.
+"""Before the Park Flask app.
 
 Serves live data from the National Park Service API when NPS_API_KEY is set,
 and falls back to the bundled April 2023 CSV snapshot otherwise (clearly
@@ -472,7 +472,7 @@ def web_url(url):
 
 
 def site_name():
-    return os.environ.get("SITE_NAME", "").strip() or "ParkFinder"
+    return os.environ.get("SITE_NAME", "").strip() or "Before the Park"
 
 
 def park_photo(park):

@@ -26,7 +26,7 @@
   <p id="saved-copy" class="saved-copy" role="status" hidden></p>
   <header class="topbar">
     <a class="brand" href="/"><img src="{{ url_for('static', filename='img/icon-192.png') }}" alt="" width="30" height="30">{{ site_name }}</a>
-    <nav aria-label="Main"><a href="/#map-section">Map</a><a href="/guides">Guides</a><a href="/install">Get the app</a></nav>
+    <nav aria-label="Main"><a href="/#map-section">Map</a><a href="/guides">Guides</a><a href="/install"><span class="wide-only">Get the </span>app</a></nav>
   </header>
   {% block body %}
   <main class="page" id="main">{% block content %}{% endblock %}</main>

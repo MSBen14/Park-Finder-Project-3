@@ -456,7 +456,7 @@ def test_search_ignores_accents(monkeypatch):
 def test_site_name_is_configurable(client, monkeypatch):
     monkeypatch.setenv("SITE_NAME", "Trail & Tap")
     home = client.get("/").text
-    assert "Trail &amp; Tap" in home and "ParkFinder" not in home
+    assert "Trail &amp; Tap" in home and "Before the Park" not in home
     assert client.get("/manifest.webmanifest").get_json(force=True)["name"] == "Trail & Tap"
 
 

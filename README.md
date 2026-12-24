@@ -1,8 +1,8 @@
-# Explore America’s Natural Wonders with ParkFinder! 
+# Before the Park
 
 ## Objective
 
-Our ParkFinder application will provide a unique and engaging way for visitors to explore the National parks and their campgrounds. By creating interactive maps and data visualizations, users can gain insights into visitor information for each national park. This project will serve as a valuable resource for anyone interested in exploring the natural and cultural wonders of the United States, all in one convenient location!
+Our Before the Park application will provide a unique and engaging way for visitors to explore the National parks and their campgrounds. By creating interactive maps and data visualizations, users can gain insights into visitor information for each national park. This project will serve as a valuable resource for anyone interested in exploring the natural and cultural wonders of the United States, all in one convenient location!
 
 - Topic: America's National Parks and Campgrounds
 - Motivation: To build an interactive map application that serves as a starting place for visiting America's national parks and campgrounds
@@ -39,7 +39,7 @@ Our ParkFinder application will provide a unique and engaging way for visitors t
 - Enhance Data: add events, operating hours, entrance fees, weather forecasts, pictures, news releases
 - Optimize Functionality: auto-zoom to location after selecting park in dropdown menu, maps marker group for NPS passport stamp locations.
 
-## Running it
+## The original 2023 version
 
 ```bash
 pip install -r requirements.txt
@@ -79,7 +79,7 @@ Set `SITE_URL` to your public address too, then submit `/sitemap.xml` in Google 
 ### Secrets
 `config.py` and `.env` are git-ignored. The notebook reads keys from `config.py`; copy `config.example.py` to create it.
 
-## ParkFinder
+## The original 2023 version
 
 <img width="685" alt="PF 1" src="https://user-images.githubusercontent.com/118948437/230540126-44e10f41-f4ce-454e-903b-789360873668.png">
 <img width="854" alt="PF 2" src="https://user-images.githubusercontent.com/118948437/230540143-4337eece-203b-46e6-a6b7-e5a1eb26d9f6.png">
@@ -89,7 +89,7 @@ Set `SITE_URL` to your public address too, then submit `/sitemap.xml` in Google 
 
 ## Installable app and trip checklist
 
-- `/install` explains how to install ParkFinder on iPhone, Android, Windows and Mac. `statics/js/sw.js`
+- `/install` explains how to install the app on iPhone, Android, Windows and Mac. `statics/js/sw.js`
   keeps opened pages readable offline, and `statics/js/app.js` labels saved copies with their age.
 - `essentials.py` builds the "Before you go" checklist from the NPS `feespasses`, `parkinglots` and
   amenities data. Anything NPS doesn't mention is shown as "Not listed", never as "No".

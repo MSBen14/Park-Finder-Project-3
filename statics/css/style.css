@@ -211,7 +211,9 @@ summary { cursor: pointer; font-weight: 600; color: var(--green); padding: 10px 
   .map-panel { height: auto; }
 }
 @media (max-width: 600px) {
-  .topbar nav { gap: 16px; font-size: 0.9rem; }
+  .topbar nav { gap: 14px; font-size: 0.9rem; }
+  .wide-only { display: none; }
+  .topbar nav a { text-transform: capitalize; }
   .brand { font-size: 1.1rem; }
   .hero::after { background: linear-gradient(0deg, rgb(10 24 16 / .8), rgb(10 24 16 / .5)); }
   .wide > section { margin-top: 44px; }

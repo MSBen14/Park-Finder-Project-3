@@ -3,7 +3,7 @@ so visitors never see links that earn nothing or need a disclosure they lack.
 
 Links go straight to the partner (no redirect): Amazon forbids cloaked links.
 The park code is sent as the campaign, so each partner's own dashboard shows
-which parks earn money, and ParkFinder needs no visitor tracking.
+which parks earn money, and the site needs no visitor tracking.
 """
 import os
 from urllib.parse import quote, urlencode, urlsplit
