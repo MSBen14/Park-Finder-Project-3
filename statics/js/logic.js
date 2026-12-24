@@ -122,20 +122,14 @@ function renderParkInfo(park) {
   if (park.insight) {
     panel.append(el("h4", "Best for"), el("p", park.insight.bestFor));
     panel.append(el("h4", "When to go"), el("p", park.insight.when));
-    panel.append(el("h4", "About"));
   }
-  if (park.description) panel.append(el("p", park.description));
 
-  if (park.fees.length) {
-    panel.append(el("h4", "Entrance fees"));
-    const ul = el("ul");
-    park.fees.slice(0, 6).forEach(f => ul.append(el("li", `${f.title}: ${f.cost}`)));
-    panel.append(ul);
-  }
-  if (park.hours.length) {
-    panel.append(el("h4", "Hours"));
-    park.hours.slice(0, 2).forEach(h => panel.append(el("p", h)));
-  }
+  panel.append(el("h4", "Before you go"));
+  const list = el("ul", undefined, "quick-facts");
+  list.append(el("li", "Loading…"));
+  panel.append(list);
+  loadQuickFacts(park.parkCode, list);
+  if (park.description) panel.append(el("h4", "About"), el("p", park.description));
   if (park.address) {
     panel.append(el("h4", "Address"));
     panel.append(el("p", park.address));
@@ -145,6 +139,20 @@ function renderParkInfo(park) {
     const a = el("a", "Official park page ↗");
     a.href = url; a.target = "_blank"; a.rel = "noopener";
     panel.append(a);
+  }
+}
+
+async function loadQuickFacts(parkCode, list) {
+  try {
+    const items = await fetchJson(`/api/checklist?parkCode=${encodeURIComponent(parkCode)}`);
+    list.replaceChildren(...items.map(item => {
+      const li = el("li", undefined, item.level);
+      li.append(el("span", item.label), el("strong", item.answer));
+      return li;
+    }));
+  } catch (err) {
+    console.error(err);
+    list.replaceChildren(el("li", "Couldn't load this right now."));
   }
 }
 

@@ -86,3 +86,10 @@ Set `SITE_URL` to your public address too, then submit `/sitemap.xml` in Google 
 <img width="875" alt="PF 3" src="https://user-images.githubusercontent.com/118948437/230540151-537f26a8-df41-42a7-979e-0fc3d60a3510.png">
 
 
+
+## Installable app and trip checklist
+
+- `/install` explains how to install ParkFinder on iPhone, Android, Windows and Mac. `statics/js/sw.js`
+  keeps opened pages readable offline, and `statics/js/app.js` labels saved copies with their age.
+- `essentials.py` builds the "Before you go" checklist from the NPS `feespasses`, `parkinglots` and
+  amenities data. Anything NPS doesn't mention is shown as "Not listed", never as "No".

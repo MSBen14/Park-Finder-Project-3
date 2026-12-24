@@ -7,10 +7,32 @@
 {% block content %}
 <p class="muted">{% for s in states %}<a href="/states/{{ s|lower }}">{{ STATES[s] }}</a>{% if not loop.last %} · {% endif %}{% endfor %}</p>
 <h1>{{ park.name }}</h1>
+{% if park.photo and park.photo.url|web_url %}
+<figure class="photo"><img src="{{ park.photo.url }}?maxwidth=1300&amp;maxheight=1300&amp;autorotate=false" alt="{{ park.photo.alt }}" onerror="this.parentNode.remove()">
+  <figcaption>{{ park.photo.credit }}</figcaption></figure>
+{% endif %}
+<div class="actions">
+  {% if park.latitude is not none and park.longitude is not none %}<a class="button" href="https://www.google.com/maps/dir/?api=1&amp;destination={{ park.latitude }},{{ park.longitude }}" target="_blank" rel="noopener">Get directions</a>{% endif %}
+  {% if park.phone %}<a class="button secondary" href="tel:{{ park.phone|replace(' ', '') }}">Call {{ park.phone }}</a>{% endif %}
+  <a class="button secondary" href="/#{{ park.parkCode }}">See on map</a>
+  {% if park.url|web_url %}<a class="button secondary" href="{{ park.url|web_url }}">Official page</a>{% endif %}
+</div>
+<nav class="jump" aria-label="On this page">
+  <a href="#before">Before you go</a><a href="#alerts">Alerts{% if alerts %} ({{ alerts|length }}){% endif %}</a><a href="#costs">Costs</a>{% if lots %}<a href="#parking">Parking</a>{% endif %}<a href="#camping">Camping</a>{% if amenities %}<a href="#amenities">Amenities</a>{% endif %}<a href="#getting-there">Getting there</a>
+</nav>
+
+<section id="before">
+  <h2>Before you go</h2>
+  <ul class="checklist">{% for i in checklist %}
+    <li class="{{ i.level }}"><span class="icon" aria-hidden="true">{{ i.icon }}</span>
+      <div><span class="label">{{ i.label }}</span><strong>{{ i.answer }}</strong>{% if i.detail %}<p>{{ i.detail }}</p>{% endif %}</div></li>
+  {% endfor %}</ul>
+  <p class="muted">"Not listed" means the National Park Service doesn't mention it. It may still exist.</p>
+</section>
+
 <p class="rating"><span id="rating" data-park="{{ park.parkCode }}" hidden></span>
   <a href="{{ reviews_url(park.name, park.states) }}" target="_blank" rel="noopener">Visitor reviews on Google Maps</a></p>
 <p>{{ park.description }}</p>
-<p><a href="/#{{ park.parkCode }}">See it on the map</a>{% if park.url|web_url %} · <a href="{{ park.url|web_url }}">Official park page</a>{% endif %}</p>
 
 {% if insight %}
 <section class="insight">
@@ -21,7 +43,7 @@
 </section>
 {% endif %}
 
-<h2>Current alerts</h2>
+<h2 id="alerts">Current alerts</h2>
 {% if alerts is none %}
 <p>Live alerts are unavailable right now.{% if park.url|web_url %} Check the <a href="{{ park.url|web_url }}">official park page</a> before you go.{% endif %}</p>
 {% else %}{% for a in alerts %}
@@ -40,6 +62,23 @@
   </div>
 </section>
 {% endif %}
+
+<h2 id="costs">Costs</h2>
+{% if park.fees %}<ul>{% for f in park.fees %}<li>{{ f.title }}: {{ f.cost }}</li>{% endfor %}</ul>{% endif %}
+{% if park_fees and park_fees.note %}<p>{{ park_fees.note }}</p>{% endif %}
+{% if park_fees and park_fees.timedNote %}<h3>Timed entry</h3><p>{{ park_fees.timedNote }}</p>{% endif %}
+{% if not park.fees and not (park_fees and (park_fees.note or park_fees.timedNote)) %}<p>No entrance fee is listed.{% if park.url|web_url %} Check the <a href="{{ park.url|web_url }}">official park page</a> for tours and permits.{% endif %}</p>{% endif %}
+
+{% if lots %}<h2 id="parking">Parking lots</h2>
+<ul class="lots">{% for lot in lots %}<li><strong>{{ lot.name }}</strong>
+  {% set facts = [] %}
+  {% if lot.spaces %}{% set _ = facts.append('%s spaces' % lot.spaces) %}{% endif %}
+  {% if lot.accessible %}{% set _ = facts.append('%s accessible' % lot.accessible) %}{% endif %}
+  {% if lot.oversize %}{% set _ = facts.append('%s for large vehicles' % lot.oversize) %}{% endif %}
+  {% if facts %}<span class="muted">{{ facts|join(' · ') }}</span>{% endif %}
+  {% if lot.latitude and lot.longitude %}<a href="https://www.google.com/maps/dir/?api=1&amp;destination={{ lot.latitude }},{{ lot.longitude }}" target="_blank" rel="noopener">Directions</a>{% endif %}
+  {% if lot.description %}<p>{{ lot.description }}</p>{% endif %}</li>
+{% endfor %}</ul>{% endif %}
 
 <h2 id="camping">Camping</h2>
 {% if campgrounds %}
@@ -68,13 +107,13 @@
 {% else %}<p>No campgrounds are listed for this park.</p>{% endif %}
 
 {% if amenities %}<h2 id="amenities">Park amenities</h2>
-<ul class="amenities">{% for a in amenities %}<li><strong>{{ a.name }}</strong>{% if a.places %} <span class="muted">{{ a.places[:3]|join(', ') }}{% if a.places|length > 3 %} and {{ a.places|length - 3 }} more{% endif %}</span>{% endif %}</li>{% endfor %}</ul>{% endif %}
+<details><summary>See all {{ amenities|length }} and where to find them</summary>
+<ul class="amenities">{% for a in amenities %}<li><strong>{{ a.name }}</strong>{% if a.places %} <span class="muted">{{ a.places[:3]|join(', ') }}{% if a.places|length > 3 %} and {{ a.places|length - 3 }} more{% endif %}</span>{% endif %}</li>{% endfor %}</ul></details>{% endif %}
 {% if park.activities %}<h2>Things to do</h2><p>{{ park.activities|join(', ') }}</p>{% endif %}
 {% if park.weather %}<h2>Weather</h2><p>{{ park.weather }}</p>{% endif %}
 
-{% if park.fees %}<h2>Entrance fees</h2><ul>{% for f in park.fees %}<li>{{ f.title }}: {{ f.cost }}</li>{% endfor %}</ul>{% endif %}
 {% if park.hours %}<h2>Hours</h2>{% for h in park.hours %}<p>{{ h }}</p>{% endfor %}{% endif %}
-{% if park.directions or park.address %}<h2>Getting there</h2>{% if park.directions %}<p>{{ park.directions }}</p>{% endif %}{% if park.address %}<p>{{ park.address }}</p>{% endif %}{% endif %}
+<h2 id="getting-there">Getting there</h2>{% if park.directions or park.address %}{% if park.directions %}<p>{{ park.directions }}</p>{% endif %}{% if park.address %}<p>{{ park.address }}</p>{% endif %}{% endif %}
 
 {% if nearby %}<h2>Parks nearby</h2>
 <ul>{% for n in nearby %}<li><a href="{{ park_path(n.park) }}">{{ n.park.name }}</a> <span class="muted">{{ n.miles }} miles in a straight line</span></li>{% endfor %}</ul>{% endif %}

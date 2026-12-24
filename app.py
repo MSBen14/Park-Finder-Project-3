@@ -6,6 +6,7 @@ flagged to the UI as stale, so old alerts are never shown as current).
 """
 import ast
 import csv
+import datetime
 import logging
 import math
 import os
@@ -16,10 +17,12 @@ import unicodedata
 from pathlib import Path
 
 import requests
-from flask import Flask, Response, abort, jsonify, render_template, request
+from flask import (Flask, Response, abort, jsonify, render_template, request,
+                   send_from_directory)
 
 import affiliates
 import camping
+import essentials
 import insights
 import ratings
 
@@ -107,6 +110,15 @@ def _format_hours(hours):
     return [h.get("description", "") for h in hours or [] if h.get("description")]
 
 
+def _photo(images):
+    """First image credited to NPS (public domain); others may be copyrighted."""
+    for image in images or []:
+        if re.match(r"NPS\b", image.get("credit") or "") and image.get("url"):
+            return {"url": image["url"], "alt": image.get("altText") or "",
+                    "credit": image["credit"]}
+    return None
+
+
 def normalize_park(raw):
     return {
         "parkCode": raw.get("parkCode", ""),
@@ -123,6 +135,9 @@ def normalize_park(raw):
         "hours": _format_hours(raw.get("operatingHours")),
         "activities": [a["name"] for a in raw.get("activities") or [] if a.get("name")],
         "weather": raw.get("weatherInfo") or "",
+        "phone": next((n["phoneNumber"] for n in (raw.get("contacts") or {}).get("phoneNumbers") or []
+                       if n.get("type") == "Voice" and n.get("phoneNumber")), ""),
+        "photo": _photo(raw.get("images")),
     }
 
 
@@ -145,7 +160,7 @@ def normalize_amenities(records, places_key):
     out = []
     for group in records:
         for item in group if isinstance(group, list) else [group]:
-            places = [p.get("title") or p.get("name") for park in item.get("parks") or []
+            places = [(p.get("title") or p.get("name") or "").strip() for park in item.get("parks") or []
                       for p in park.get(places_key) or []]
             if item.get("name"):
                 out.append({"name": item["name"], "places": [p for p in places if p]})
@@ -296,7 +311,7 @@ def get_alerts(park_code):
 
 
 def get_amenities(park_code):
-    """Park amenities and where to find them. Live only: the snapshot has none."""
+    """Park amenities and where to find them, or None without live data."""
     def fetch():
         merged = {}
         for endpoint, key in (("parksvisitorcenters", "visitorcenters"), ("parksplaces", "places")):
@@ -305,7 +320,27 @@ def get_amenities(park_code):
                 places = merged.setdefault(item["name"], [])
                 places.extend(p for p in item["places"] if p not in places)
         return [{"name": n, "places": merged[n]} for n in sorted(merged)]
-    return load(f"amenities:{park_code}", fetch, list, PARKS_TTL)[0]
+    amenities, source = load(f"amenities:{park_code}", fetch, list, PARKS_TTL)
+    return amenities if source == "live" else None
+
+
+def get_fees(park_code):
+    """Entrance, parking and timed-entry facts, or None without live data."""
+    records, _ = load("feespasses", lambda: [
+        essentials.normalize_fees(f) for f in nps_get_all("feespasses")], list, PARKS_TTL)
+    return next((f for f in records if f["parkCode"] == park_code), None)
+
+
+def get_parking(park_code):
+    lots, _ = load("parkinglots", lambda: [
+        essentials.normalize_lot(x) for x in nps_get_all("parkinglots")], list, PARKS_TTL)
+    return sorted((x for x in lots if park_code in x["parkCodes"]), key=lambda x: x["name"])
+
+
+def get_checklist(park_code):
+    camps = sum(c["parkCode"] == park_code for c in get_campgrounds()[0])
+    return essentials.checklist(get_fees(park_code), get_amenities(park_code),
+                                get_parking(park_code), camps)
 
 
 # --------------------------------------------------------------------------
@@ -384,6 +419,7 @@ def web_url(url):
 def template_helpers():
     return {"canonical": site_url() + request.path, "site_url": site_url(),
             "park_path": park_path, "STATES": STATES,
+            "rendered_at": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds"),
             "amazon_active": affiliates.active()["amazon"]}
 
 
@@ -420,6 +456,7 @@ def park_page(code, slug=None):
         "park.html", park=park, states=park_states(park),
         campgrounds=sorted(camps, key=lambda c: c["name"]),
         camp_insights=camping.insights(camps), insight=insights.for_park(code),
+        checklist=get_checklist(code), lots=get_parking(code), park_fees=get_fees(code),
         amenities=get_amenities(code), ratings_on=ratings.enabled(),
         reviews_url=ratings.reviews_url,
         alerts=alerts if alert_source == "live" else None,  # never print 2023 alerts
@@ -440,6 +477,24 @@ def state_page(code):
     return render_template("state.html", state=STATES[code.upper()], parks=parks, counts=counts)
 
 
+@app.route("/install")
+def install():
+    return render_template("install.html")
+
+
+@app.route("/offline")
+def offline():
+    return render_template("offline.html")
+
+
+@app.route("/sw.js")
+def service_worker():
+    # Served from the root so it may handle every page.
+    resp = send_from_directory(app.static_folder, "js/sw.js", mimetype="text/javascript")
+    resp.headers["Cache-Control"] = "no-cache"
+    return resp
+
+
 @app.route("/about")
 def about():
     return render_template("about.html", partners=affiliates.active())
@@ -455,7 +510,7 @@ def robots():
 def sitemap():
     parks, _ = get_parks()
     states = sorted({s.lower() for p in parks for s in park_states(p)})
-    paths = ["/", "/about", *(f"/states/{s}" for s in states), *map(park_path, parks)]
+    paths = ["/", "/about", "/install", *(f"/states/{s}" for s in states), *map(park_path, parks)]
     return Response(render_template("sitemap.xml", paths=paths), mimetype="application/xml")
 
 
@@ -467,7 +522,8 @@ def not_found(_):
 @app.route("/api/parks")
 def api_parks():
     parks, source = get_parks()
-    return envelope([{**p, "path": park_path(p), "nationalPark": is_national_park(p),
+    drop = {"activities", "weather", "directions", "photo", "phone"}
+    return envelope([{**{k: v for k, v in p.items() if k not in drop}, "path": park_path(p), "nationalPark": is_national_park(p),
                       "insight": insights.for_park(p["parkCode"])}
                      for p in parks], source)
 
@@ -485,6 +541,14 @@ def api_alerts():
     if not park_code.isalnum() or len(park_code) > 10:
         return jsonify({"error": "parkCode query parameter is required"}), 400
     return envelope(*get_alerts(park_code))
+
+
+@app.route("/api/checklist")
+def api_checklist():
+    code = request.args.get("parkCode", "")
+    if not any(p["parkCode"] == code for p in get_parks()[0]):
+        abort(404)
+    return jsonify(get_checklist(code))
 
 
 @app.route("/api/rating")

@@ -141,3 +141,39 @@ dd { margin: 0; }
   .insight dl, .camp dl { grid-template-columns: 1fr; gap: 2px; }
   .insight dd, .camp dd { margin-bottom: 8px; }
 }
+
+/* Before you go */
+.photo { margin: 0 0 12px; }
+.photo img { display: block; width: 100%; height: clamp(180px, 38vw, 340px); object-fit: cover; border-radius: 8px; }
+.photo figcaption { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.button.secondary { background: #fff; color: var(--green-dark); box-shadow: inset 0 0 0 1px #c9d3cb; }
+.button.secondary:hover { background: #eaf1eb; }
+button.button { border: 0; font: inherit; font-weight: 600; cursor: pointer; }
+.jump { position: sticky; top: 0; z-index: 5; display: flex; gap: 16px; overflow-x: auto; white-space: nowrap;
+  background: var(--sand); padding: 10px 0; border-bottom: 1px solid #ddd8cb; font-size: 0.92rem; }
+.page [id] { scroll-margin-top: 56px; }
+.checklist { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.checklist li { display: flex; gap: 10px; background: #fff; border-radius: 8px; padding: 12px; }
+.checklist .icon { font-size: 1.4rem; line-height: 1.2; }
+.checklist .label { display: block; font-size: 0.82rem; font-weight: 400; color: var(--muted); }
+.checklist strong { display: block; }
+.checklist p { margin: 4px 0 0; font-size: 0.87rem; overflow-wrap: anywhere; }
+.checklist .warn strong, .quick-facts .warn strong { color: #8a3d0c; }
+.checklist .unknown strong, .quick-facts .unknown strong { color: var(--muted); }
+.card-body ul.quick-facts { list-style: none; padding: 0; }
+.quick-facts li { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px solid #eee; }
+.quick-facts strong { text-align: right; }
+.lots { padding-left: 18px; }
+.lots li { margin-bottom: 10px; }
+.lots p { margin: 2px 0 0; font-size: 0.92rem; }
+summary { cursor: pointer; font-weight: 600; color: var(--green); padding: 6px 0; }
+
+/* App */
+.topbar { display: flex; justify-content: space-between; }
+.badge-link { color: #fff; margin: 6px 0 0 6px; }
+.saved-copy { margin: 0; padding: 10px 16px; background: #fde8d7; color: #7a3a10; text-align: center; font-weight: 600; }
+.steps section { background: #fff; border-radius: 8px; padding: 2px 16px 6px; margin: 12px 0; }
+.steps h2 { margin-top: 12px; }
+.steps .mine { box-shadow: inset 0 0 0 2px var(--green); }

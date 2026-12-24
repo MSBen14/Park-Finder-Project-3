@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Get the ParkFinder app for iPhone, Android, Windows and Mac{% endblock %}
+{% block description %}Install ParkFinder free on your phone or computer. No app store needed.{% endblock %}
+{% block content %}
+<h1>Get the ParkFinder app</h1>
+<p>It's free, installs straight from this site and works on phones and computers. Parks you've opened stay readable without a signal.</p>
+<p id="installed" hidden><strong>You're using the installed app.</strong></p>
+<p><button id="install" class="button" hidden>Install ParkFinder</button></p>
+<div class="steps">
+  <section data-platform="ios"><h2>iPhone and iPad</h2><ol><li>Open this site in Safari.</li><li>Tap the Share button (a square with an arrow, sometimes under •••).</li><li>Tap <strong>Add to Home Screen</strong>, then <strong>Add</strong>.</li></ol></section>
+  <section data-platform="android"><h2>Android</h2><ol><li>Open this site in Chrome.</li><li>Tap the ⋮ menu.</li><li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li></ol></section>
+  <section data-platform="windows"><h2>Windows</h2><ol><li>Open this site in Edge or Chrome.</li><li>Click the install icon at the right of the address bar.</li><li>Click <strong>Install</strong>. ParkFinder appears in your Start menu.</li></ol></section>
+  <section data-platform="mac"><h2>Mac</h2><ol><li>In Safari, choose <strong>File</strong>, then <strong>Add to Dock</strong>.</li><li>In Chrome or Edge, click the install icon at the right of the address bar.</li></ol></section>
+</div>
+{% endblock %}

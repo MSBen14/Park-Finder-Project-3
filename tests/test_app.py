@@ -314,3 +314,66 @@ def test_names_that_only_sound_like_national_parks():
         return parkfinder.normalize_park({"parkCode": code, "fullName": name})
     assert not parkfinder.is_national_park(park("wotr", "Wolf Trap National Park for the Performing Arts"))
     assert parkfinder.is_national_park(park("npsa", "National Park of American Samoa"))
+
+
+def _answers(fee_raw=None, amenities=(), lots=(), camps=0):
+    e = parkfinder.essentials
+    fees = e.normalize_fees(fee_raw) if fee_raw is not None else None
+    items = e.checklist(fees, None if amenities is None else list(amenities), list(lots), camps)
+    return {i["label"]: i for i in items}
+
+
+def test_free_park_with_paid_parking_is_flagged():
+    a = _answers({"isFeeFreePark": True, "isParkingFeePossible": True,
+                  "paidParkingHeading": "Parking Tag Required"})
+    assert a["Entrance fee"]["answer"] == "Free"
+    assert a["Parking"]["answer"] == "Can cost extra" and "Parking Tag Required" in a["Parking"]["detail"]
+
+
+def test_paid_park_checklist():
+    a = _answers({"isFeeFreePark": False, "cashless": "Yes", "isInteragencyPassAccepted": True,
+                  "timedEntryHeading": "Tickets needed", "fees": [
+                      {"entranceFeeType": "Entrance - Private Vehicle", "cost": "35.00"},
+                      {"entranceFeeType": "Commercial Entrance - Van", "cost": "70.00"},
+                      {"entranceFeeType": "Nonresident", "cost": "100.00"}]},
+                 [{"name": "Water - Bottle-Filling Station", "places": ["Visitor Center"]},
+                  {"name": "Parking - Auto", "places": ["Visitor Center"]}])
+    assert a["Entrance fee"]["answer"] == "$35 per car" and "$100" in a["Entrance fee"]["detail"]
+    assert a["Paying"]["answer"] == "Card only, no cash"
+    assert a["Reservations"]["detail"] == "Tickets needed"
+    assert a["Drinking water"]["answer"] == "Yes"
+    assert a["Parking"]["answer"] == "Yes, no parking fee listed"
+
+
+def test_missing_data_is_never_reported_as_no():
+    a = _answers({"isFeeFreePark": True, "timedEntryHeading": "N/A"})
+    assert a["Drinking water"]["answer"] == a["Toilets"]["answer"] == a["Parking"]["answer"] == "Not listed"
+    assert a["Reservations"]["answer"] == "No timed entry listed"
+    offline = _answers(None, None)
+    assert {i["answer"] for k, i in offline.items() if k != "Camping"} == {"Can't check right now"}
+
+
+def test_untreated_water_warning():
+    a = _answers({}, [{"name": "Water - Non-Potable", "places": ["Barn"]}])
+    assert a["Drinking water"]["answer"] == "Only untreated water listed"
+
+
+def test_only_nps_photos_are_used():
+    photo = parkfinder._photo
+    assert photo([{"credit": "Jane Doe", "url": "https://a/1.jpg"},
+                  {"credit": "NPS Photo / X", "url": "https://a/2.jpg"}])["url"] == "https://a/2.jpg"
+    assert photo([{"credit": "Jane Doe", "url": "https://a/1.jpg"}]) is None
+
+
+def test_app_is_installable(client):
+    manifest = client.get("/statics/manifest.webmanifest").get_json(force=True)
+    for icon in manifest["icons"]:
+        assert client.get(icon["src"]).status_code == 200
+    assert client.get("/sw.js").mimetype == "text/javascript"
+    assert "manifest.webmanifest" in client.get(ZION).text
+    assert client.get("/install").status_code == client.get("/offline").status_code == 200
+
+
+def test_checklist_api(client):
+    assert client.get("/api/checklist?parkCode=zion").get_json()[0]["label"] == "Entrance fee"
+    assert client.get("/api/checklist?parkCode=nope").status_code == 404
